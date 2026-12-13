@@ -60,22 +60,86 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-    L0["Camada 0 Deterministica - CodeSteer Atlas MCP + Source Adapters + Python Validators"]
-    F1["Fase 1: Discovery As-Is - Cartographer, Rule Excavator, Context Interviewer, Flow Synthesizer"]
-    G1{"Gate 1: Validar Regras, Lacunas e Shadow IT"}
-    F2["Fase 2: Reimaginacao To-Be - Value Curator, UX Consolidator, Interaction Designer, Target Architect"]
-    F3["Fase 3: Verificacao Adversarial e Paridade - Chesterton Sentinel, UX Ergonomics Judge, Parity Architect"]
-    G2{"Gate 2: Aprovar Prototipo UX, Auditoria Chesterton e Arquitetura"}
-    F4["Fase 4: Slice Packaging - Slice Packager gera dossies agnosticos para qualquer harness"]
-    G3{"Gate 3: Aprovar Outcome Parity por Fatia Entregue"}
+    subgraph L0["Camada 0 — Substrato Determinístico Local (Read-Only no Legado)"]
+        direction LR
+        L0_Atlas["CodeSteer Atlas MCP<br/>AST, SQL, Git e Impacto"]:::infra
+        L0_Adapters["Source Adapters<br/>DefaultAtlas · VB6 · Delphi"]:::infra
+        L0_Py["Motor Python Determinístico<br/>trace · ledger_check · klm_calc"]:::validator
+        L0_Atlas ~~~ L0_Adapters ~~~ L0_Py
+    end
+
+    subgraph F1["Fase 1 — Discovery As-Is"]
+        direction LR
+        A1["1. Cartographer<br/>Mapa e blast radius"]:::agent
+        A2["2. Rule Excavator<br/>rule-ledger.yaml e SQL"]:::agent
+        A3["3. Context Interviewer<br/>Shadow IT e screenshots"]:::agent
+        A4["4. Flow Synthesizer<br/>Event Storming e invariantes"]:::agent
+        A1 --> A2 --> A3 --> A4
+    end
+
+    V1[["Validador Python · check --phase discovery"]]:::validator
+    G1{{"Gate 1 · HITL<br/>Validar regras, resolver INFERRED/GAP<br/>e confirmar Shadow IT"}}:::gate
+
+    subgraph F2["Fase 2 — Reimaginação To-Be"]
+        direction LR
+        A5["5. Value Curator<br/>5 Vereditos e DIV-NNN"]:::agent
+        A6["6. UX Consolidator<br/>OOUX: N telas → M workspaces"]:::agent
+        A7["7. Interaction Designer<br/>Postura Soberana, KLM e Protótipo"]:::agent
+        A8["8. Target Architect<br/>Arquitetura, dados e Thin Slices"]:::agent
+        A5 --> A6 --> A7 --> A8
+    end
+
+    V2[["Validadores Python · klm + check --phase reimagine"]]:::validator
+
+    subgraph F3["Fase 3 — Verificação Adversarial e Paridade"]
+        direction LR
+        J1["Juiz 1 · Read-Only<br/>Chesterton Sentinel<br/>Veredito: PASS / BLOCK"]:::judge
+        J2["Juiz 2 · Read-Only<br/>UX Ergonomics Judge<br/>Veredito: PASS / WARN / BLOCK"]:::judge
+        A9["9. Parity Architect<br/>parity-matrix.yaml<br/>e cenários Gherkin"]:::agent
+        J1 --> A9
+        J2 --> A9
+    end
+
+    V3[["Validador Python · check --phase verification (5 invariantes)"]]:::validator
+    G2{{"Gate 2 · HITL<br/>Testar prototype/index.html, aprovar<br/>auditoria dos Juízes e Arquitetura"}}:::gate
+
+    subgraph F4["Fase 4 — Empacotamento e Handoff (Agnóstico de Harness)"]
+        direction LR
+        A10["10. Slice Packager<br/>Dossiê da Thin Slice"]:::agent
+        EXP[["check --phase all<br/>+ codesteer-reforge export"]]:::validator
+        EXT(["Implementação Externa<br/>Qualquer Harness, IDE ou Equipe"]):::external
+        A10 --> EXP --> EXT
+    end
+
+    G3{{"Gate 3 · HITL (por fatia)<br/>Aprovar Outcome Parity<br/>da fatia entregue"}}:::gate
+    DONE(["Modernização Concluída · state: completed"]):::done
 
     L0 --> F1
-    F1 --> G1
-    G1 --> F2
-    F2 --> F3
-    F3 --> G2
-    G2 --> F4
+    F1 --> V1 --> G1
+    G1 -. "Ajustes / lacunas" .-> F1
+    G1 -- "Aprovado" --> F2
+    F2 --> V2 --> F3
+    F3 -. "Veto BLOCK" .-> F2
+    F3 --> V3 --> G2
+    G2 -. "Ajustes UX / arquitetura" .-> F2
+    G2 -- "Aprovado" --> F4
     F4 --> G3
+    G3 -. "Próxima fatia" .-> F4
+    G3 -- "Todas as fatias entregues" --> DONE
+
+    classDef infra fill:#1e293b,stroke:#64748b,color:#f8fafc
+    classDef agent fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+    classDef judge fill:#fef2f2,stroke:#dc2626,color:#7f1d1d
+    classDef validator fill:#f0fdf4,stroke:#16a34a,color:#14532d
+    classDef gate fill:#fffbeb,stroke:#d97706,color:#78350f,stroke-width:2px
+    classDef external fill:#f5f3ff,stroke:#7c3aed,color:#4c1d95
+    classDef done fill:#dcfce7,stroke:#15803d,color:#14532d,stroke-width:2px
+
+    style L0 fill:none,stroke:#64748b,stroke-width:1.5px,stroke-dasharray: 5 5
+    style F1 fill:none,stroke:#2563eb,stroke-width:1.5px
+    style F2 fill:none,stroke:#2563eb,stroke-width:1.5px
+    style F3 fill:none,stroke:#dc2626,stroke-width:1.5px
+    style F4 fill:none,stroke:#7c3aed,stroke-width:1.5px
 ```
 
 ### Pilares Essenciais
@@ -124,6 +188,23 @@ git clone https://github.com/LuisCarlosLopes/codesteer-reforge.git
 cd codesteer-reforge
 uv sync
 uv run codesteer-reforge --help
+```
+
+### Atualizar a CLI (e Verificação Automática)
+
+A CLI verifica automaticamente se há uma nova versão ou commit disponível (com cache local de 24h, timeout curto de 2s e aviso discreto em `stderr`, sempre desativado em `--json`, ambientes `CI` ou ao definir `CODESTEER_REFORGE_NO_UPDATE_CHECK=1` / passar `--no-update-check`).
+
+Para verificar ou atualizar manualmente a qualquer momento:
+
+```bash
+# Apenas verificar se há atualização disponível (sem alterar nada)
+codesteer-reforge update --check
+
+# Simular o comando de atualização detectado automaticamente (uv tool, git clone ou pip)
+codesteer-reforge update --dry-run
+
+# Atualizar a CLI automaticamente
+codesteer-reforge update
 ```
 
 ### Instalar as Skills e Juízes na sua IDE / Harness
@@ -296,6 +377,7 @@ Todos os comandos de inspeção e validação suportam `--json` para automação
 | `codesteer-reforge export` | Sim | Exporta uma *Thin Slice* aprovada em formato autossuficiente e agnóstico de harness (`--format generic\|memory-bank`, `--output-dir`, `HANDOFF.md`, `manifest.yaml`, merge idempotente em `constitution.md` e ADRs isolados por módulo) |
 | `codesteer-reforge install` | — | Instala ou remove skills e subagentes de `.reforge/` nas 6 IDEs/harnesses suportados (symlinks + TOML no Codex) |
 | `codesteer-reforge eval` | — | Executa a suíte de calibração determinística (`evals/cases/*`) verificando bloqueio de 100% dos defeitos plantados e zero falsos positivos |
+| `codesteer-reforge update` | — | Verifica e atualiza a CLI detectando automaticamente `uv tool`, clone `git` ou `pip` (`--check`, `--dry-run`, `--force`, `--method`, `--json`) |
 
 ---
 
