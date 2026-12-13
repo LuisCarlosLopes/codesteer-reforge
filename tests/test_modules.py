@@ -110,11 +110,11 @@ def test_cli_rejects_invalid_module_slug(synthetic_legacy_repo: Path) -> None:
     assert "reservado" in (res_reserved.stdout + res_reserved.stderr)
 
 
-def test_multi_module_parallel_lifecycle_and_collision_free_squad_export(
+def test_multi_module_parallel_lifecycle_and_collision_free_slice_export(
     synthetic_legacy_repo: Path,
     tmp_path: Path,
 ) -> None:
-    """Executa 2 módulos independentes no mesmo monolito e exporta ambos para o mesmo .memory-bank/."""
+    """Executa 2 módulos independentes no mesmo monolito e exporta ambos para o mesmo reforge-handoff/."""
     before_hashes = snapshot_directory_hashes(synthetic_legacy_repo, exclude={".reforge"})
     target_modern_repo = tmp_path / "modern-erp"
     target_modern_repo.mkdir()
@@ -270,11 +270,11 @@ def test_multi_module_parallel_lifecycle_and_collision_free_squad_export(
         res = runner.invoke(app, args)
         assert res.exit_code == 0, res.output
 
-    # 5. Exporta ambos os módulos para o MESMO projeto alvo `.memory-bank/` sem colisões.
+    # 5. Exporta ambos os módulos para o MESMO projeto alvo `reforge-handoff/` sem colisões.
     exp_fat = runner.invoke(
         app,
         [
-            "export-squad",
+            "export",
             "--repo",
             str(synthetic_legacy_repo),
             "--module",
@@ -292,7 +292,7 @@ def test_multi_module_parallel_lifecycle_and_collision_free_squad_export(
     exp_est = runner.invoke(
         app,
         [
-            "export-squad",
+            "export",
             "--repo",
             str(synthetic_legacy_repo),
             "--module",
@@ -311,7 +311,7 @@ def test_multi_module_parallel_lifecycle_and_collision_free_squad_export(
     exp_fat_again = runner.invoke(
         app,
         [
-            "export-squad",
+            "export",
             "--repo",
             str(synthetic_legacy_repo),
             "--module",
@@ -324,23 +324,25 @@ def test_multi_module_parallel_lifecycle_and_collision_free_squad_export(
     )
     assert exp_fat_again.exit_code == 0, exp_fat_again.output
 
-    memory_bank = target_modern_repo / ".memory-bank"
-    constitution_text = (memory_bank / "constitution.md").read_text(encoding="utf-8")
+    handoff_root = target_modern_repo / "reforge-handoff"
+    constitution_text = (handoff_root / "constitution.md").read_text(encoding="utf-8")
     assert constitution_text.count("<!-- codesteer-reforge:faturamento:start -->") == 1
     assert constitution_text.count("<!-- codesteer-reforge:estoque:start -->") == 1
     assert "# Patch Faturamento" in constitution_text
     assert "# Patch Estoque" in constitution_text
 
     # ADRs de ambos os módulos coexistem sem sobrescrever um ao outro.
-    adrs_dir = memory_bank / "adrs"
+    adrs_dir = handoff_root / "adrs"
     assert (adrs_dir / "ADR-reforge-faturamento-intended-divergence-log.md").is_file()
     assert (adrs_dir / "ADR-reforge-estoque-intended-divergence-log.md").is_file()
     assert (adrs_dir / "ADR-reforge-faturamento-DIV-001.md").is_file()
     assert (adrs_dir / "ADR-reforge-estoque-DIV-001.md").is_file()
 
-    # Specs de ambas as fatias existem intactas.
-    assert (memory_bank / "specs" / "001-order-release" / "spec.md").is_file()
-    assert (memory_bank / "specs" / "002-stock-allocation" / "spec.md").is_file()
+    # Dossiês de ambas as fatias existem intactos.
+    assert (handoff_root / "slices" / "001-order-release" / "HANDOFF.md").is_file()
+    assert (handoff_root / "slices" / "001-order-release" / "spec.md").is_file()
+    assert (handoff_root / "slices" / "002-stock-allocation" / "HANDOFF.md").is_file()
+    assert (handoff_root / "slices" / "002-stock-allocation" / "spec.md").is_file()
 
     # Prova matemática SHA-256 de imutabilidade absoluta sobre o monolito legado.
     after_hashes = snapshot_directory_hashes(synthetic_legacy_repo, exclude={".reforge"})

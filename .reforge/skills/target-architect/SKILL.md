@@ -26,7 +26,7 @@ Projetar a arquitetura alvo, os *Bounded Contexts*, o modelo de dados e o plano 
 
 1. **`.reforge/reimagine/target-architecture.md`** — decisão de paradigma, *Bounded Contexts*, fronteiras de módulos/serviços, contratos API/BFF orientados aos *Read Models* dos workspaces, proteção de integrações *downstream* e ADRs de arquitetura.
 2. **`.reforge/reimagine/target-data-model.md`** — modelo de dados alvo (entidades de escrita/invariantes + projeções/Read Models), mapeamento de migração a partir do DDL estático legado e estratégia de convivência incremental (*Strangler Fig* / *Anti-Corruption Layer* quando aplicável).
-3. **`.reforge/reimagine/thin-slices.yaml`** — catálogo ordenado de fatias verticais (*Thin Slices*) prontas para futura verificação e empacotamento pelo `slice-packager` para o **CodeSteer Squad AI**.
+3. **`.reforge/reimagine/thin-slices.yaml`** — catálogo ordenado de fatias verticais (*Thin Slices*) prontas para futura verificação e empacotamento pelo `slice-packager` para implementação em qualquer harness ou equipe de engenharia.
 4. Validação determinística executada com `codesteer-reforge check --phase reimagine --repo .` (`scripts/ledger_check.py`) e registro no `scripts/trace.py`.
 
 ---
@@ -59,7 +59,7 @@ Documente em Português:
 
 ### Passo 4 — Projetar o Fatiamento Vertical em `.reforge/reimagine/thin-slices.yaml`
 
-Fatie o sistema em **Thin Slices** verticais que entregam valor operacional ponta-a-ponta (Domínio + Dados + Contrato + Workspace + Testes de Paridade) e se encaixam no fluxo do **CodeSteer Squad AI** (`1 slug = 1 repo = 1 branch = 1 worktree`):
+Fatie o sistema em **Thin Slices** verticais que entregam valor operacional ponta-a-ponta (Domínio + Dados + Contrato + Workspace + Testes de Paridade) e possam ser entregues de forma incremental e isolada (`1 fatia = 1 branch/PR revisável`) em qualquer harness ou fluxo de desenvolvimento:
 
 ```yaml
 version: 1
@@ -75,7 +75,7 @@ slices:
     intended_divergence_ids: ["DIV-001", "DIV-002"]
     invariant_ids: ["INV-001", "INV-002"]
     dependencies: []
-    estimated_squad_track: "FEATURE"
+    delivery_scope: "FEATURE"
     acceptance_focus:
       - "Paridade de alcada gerencial (BR-001) e bloqueio > 15 dias (BR-002)"
       - "Calculo nativo de margem liquida identico a planilha de referencia (SH-001)"
@@ -103,7 +103,7 @@ Atualize o trace via `scripts/trace.py` (`codesteer-reforge status --repo .`) e 
 
 1. **Zero decomposição 1:1 gratuita:** não replique tabelas, controllers ou telas antigas 1:1 na arquitetura alvo sem justificativa explícita.
 2. **Invariantes autoritativos no domínio:** toda `state_guard` de UI deve ter correspondência obrigatória no domínio/API — nunca confie apenas em botão desabilitado no navegador.
-3. **Sem duplicar o CodeSteer Squad AI:** `target-architect` define arquitetura de referência, modelo de dados e *Thin Slices*; ele não escreve plano de diffs arquivo-a-arquivo (`IPD`) nem código de produção (responsabilidade do Squad AI após o Gate 2).
+3. **Separação clara entre arquitetura e codificação:** `target-architect` define arquitetura de referência, modelo de dados e *Thin Slices*; ele não escreve plano de diffs arquivo-a-arquivo nem código de produção (executados após o Gate 2 no harness ou fluxo de implementação escolhido).
 4. **Validação determinística obrigatória:** proibido encerrar a Fase 2 sem `codesteer-reforge check --phase reimagine --repo .` retornando `0`.
 
 ---
@@ -112,6 +112,6 @@ Atualize o trace via `scripts/trace.py` (`codesteer-reforge status --repo .`) e 
 
 - [ ] `.reforge/reimagine/target-architecture.md` gerado em Português com Bounded Contexts, contratos orientados a *Read Models*, enforcement de *state guards* no domínio e proteção *downstream*.
 - [ ] `.reforge/reimagine/target-data-model.md` gerado em Português com `erDiagram`, separação escrita/leitura e estratégia de migração baseada apenas em DDL estático.
-- [ ] `.reforge/reimagine/thin-slices.yaml` gerado cobrindo 100% das regras ativas em fatias verticais ordenadas para futuro handoff ao **CodeSteer Squad AI**.
+- [ ] `.reforge/reimagine/thin-slices.yaml` gerado cobrindo 100% das regras ativas em fatias verticais ordenadas para futuro handoff agnóstico de harness.
 - [ ] `codesteer-reforge klm --file .reforge/reimagine/klm-budget.yaml` e `codesteer-reforge check --phase reimagine --repo .` executados com código de saída `0`.
 - [ ] Trace atualizado via `scripts/trace.py` e transição sinalizada para a Fase 3 (Juízes Read-Only + `parity-architect`).

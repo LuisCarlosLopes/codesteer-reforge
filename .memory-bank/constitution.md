@@ -4,14 +4,14 @@ Esta Constituição define os princípios permanentes e inegociáveis do **CodeS
 
 ---
 
-## 1. Missão e Fronteira no Ecossistema
+## 1. Missão e Fronteira de Responsabilidade
 
-1. **Propósito único:** transformar sistemas legados em especificações reimaginadas (domínio, arquitetura, UX consolidada e testes de paridade de resultado) prontas para execução incremental.
+1. **Propósito único:** transformar sistemas legados em especificações reimaginadas (domínio, arquitetura, UX consolidada e testes de paridade de resultado) empacotadas em *Thin Slices* prontas para execução incremental.
 2. **Fronteira explícita:**
-   - **Entrada estrutural:** **CodeSteer Atlas** (MCP) e **CodeSteer File Reader MCP**.
+   - **Entrada estrutural (opcional/recomendada):** **CodeSteer Atlas** (MCP) e **CodeSteer File Reader MCP**.
    - **Processamento:** **CodeSteer Reforge** (este repositório).
-   - **Execução de código alvo:** **CodeSteer Squad AI** (recebe os artefatos em `.memory-bank/`).
-3. **Sem duplicação de responsabilidades:** o Reforge não implementa um loop próprio de codificação de produção, code review ou PR; essa responsabilidade pertence ao **CodeSteer Squad AI**.
+   - **Execução de código alvo (agnóstica de harness):** qualquer harness agêntico de desenvolvimento, IDE com agentes, fluxo *spec-driven* ou equipe de engenharia humana que consuma o pacote de *Thin Slice* exportado.
+3. **Separação clara entre especificação e implementação:** o Reforge não impõe nem duplica um loop proprietário de codificação de produção, code review ou PR; ele entrega dossiês autossuficientes e verificáveis para qualquer harness de implementação escolhido pelo usuário.
 
 ---
 
@@ -30,7 +30,7 @@ Esta Constituição define os princípios permanentes e inegociáveis do **CodeS
 
 ### P3 — Imutabilidade do Código Legado Analisado
 - Durante toda a execução do Reforge sobre um projeto alvo, a leitura do código legado é estritamente *read-only*.
-- Escritas acontecem apenas em `.reforge/` (e na pasta de exportação configurada quando o usuário executa o handoff para o **CodeSteer Squad AI**).
+- Escritas acontecem apenas em `.reforge/` (e na pasta de exportação explicitamente autorizada quando o usuário executa `codesteer-reforge export`).
 
 ### P4 — Reengenharia de UX sem Tradução 1:1 Cega
 - O framework deve impedir a conversão mecânica tela-a-tela como fluxo padrão.

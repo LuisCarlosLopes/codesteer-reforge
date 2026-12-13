@@ -1,6 +1,6 @@
 Feature: Aceite e Oraculo de Paridade — Fatia 001-order-release (WS-001)
   Consolida todos os cenarios obrigatorios de Outcome Parity, Invariants,
-  Intended Divergence (DIV-001, DIV-002) e Keyboard Ergonomics para o Squad AI.
+  Intended Divergence (DIV-001, DIV-002) e Keyboard Ergonomics para a implementação alvo.
 
   @outcome-parity @invariant @BR-001
   Scenario: Bloquear operador comum acima do limite

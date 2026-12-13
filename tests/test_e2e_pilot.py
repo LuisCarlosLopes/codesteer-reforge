@@ -31,7 +31,7 @@ def _copy_dir_contents(src: Path, dst: Path) -> None:
             shutil.copy2(item, target)
 
 
-def test_e2e_pilot_modern_legacy_to_squad_handoff_with_strict_immutability(
+def test_e2e_pilot_modern_legacy_to_agnostic_handoff_with_strict_immutability(
     tmp_path: Path,
 ) -> None:
     """Executa todo o ciclo init -> discovery -> reimagine -> verification -> handoff -> completed.
@@ -187,7 +187,7 @@ def test_e2e_pilot_modern_legacy_to_squad_handoff_with_strict_immutability(
     res = runner.invoke(
         app,
         [
-            "export-squad",
+            "export",
             "--repo",
             str(legacy_repo),
             "--slice",
@@ -200,7 +200,8 @@ def test_e2e_pilot_modern_legacy_to_squad_handoff_with_strict_immutability(
     assert res.exit_code == 0, res.output
     export_payload = json.loads(res.stdout)
     assert export_payload["slice_slug"] == "001-order-release"
-    assert export_payload["written_count"] >= 11
+    assert export_payload["export_format"] == "generic"
+    assert export_payload["written_count"] >= 13
 
     # 12. gate gate_3 --slice 001-order-release -> advance completed -> status --json
     res = runner.invoke(
@@ -250,22 +251,24 @@ def test_e2e_pilot_modern_legacy_to_squad_handoff_with_strict_immutability(
         for art in ev.get("artifacts", [])
     )
 
-    # 14. Verifica artefatos exportados em modern-b2b-erp/.memory-bank/.
-    mb_dir = modern_target / ".memory-bank"
+    # 14. Verifica artefatos exportados em modern-b2b-erp/reforge-handoff/.
+    handoff_dir = modern_target / "reforge-handoff"
     for rel_file in (
         "constitution.md",
         "adrs/ADR-reforge-intended-divergence-log.md",
         "adrs/ADR-reforge-DIV-001.md",
         "adrs/ADR-reforge-DIV-002.md",
-        "specs/001-order-release/prd.md",
-        "specs/001-order-release/spec.md",
-        "specs/001-order-release/architecture.md",
-        "specs/001-order-release/workspace-spec.md",
-        "specs/001-order-release/state.yaml",
-        "specs/001-order-release/acceptance.feature",
-        "specs/001-order-release/prototype/index.html",
+        "slices/001-order-release/HANDOFF.md",
+        "slices/001-order-release/manifest.yaml",
+        "slices/001-order-release/prd.md",
+        "slices/001-order-release/spec.md",
+        "slices/001-order-release/architecture.md",
+        "slices/001-order-release/workspace-spec.md",
+        "slices/001-order-release/rule-subset.yaml",
+        "slices/001-order-release/acceptance.feature",
+        "slices/001-order-release/prototype/index.html",
     ):
-        assert (mb_dir / rel_file).is_file(), f"Artefato ausente em modern-b2b-erp/.memory-bank/{rel_file}"
+        assert (handoff_dir / rel_file).is_file(), f"Artefato ausente em modern-b2b-erp/reforge-handoff/{rel_file}"
 
     # 15. PROVA FINAL DE IMUTABILIDADE ABSOLUTA (P3):
     # Nenhum arquivo do repositório legado original foi criado, removido ou alterado fora de .reforge/.

@@ -70,7 +70,7 @@ Avalia se a modernização não sacrificou a produtividade operacional:
 
 ## 5. Tipos de Testes Gerados pelo `parity-architect`
 
-Os artefatos em `verification/parity-tests/` são especificações testáveis de alto rigor (prontas para o QA/Implementer do **CodeSteer Squad AI** materializar na suíte da stack alvo):
+Os artefatos em `verification/parity-tests/` são especificações testáveis de alto rigor (prontas para qualquer harness de implementação, agente ou equipe de QA materializar na suíte da stack alvo):
 
 1. **Characterization Tests na Camada de Domínio:** travam `Comando + Estado Inicial → Estado Final + Eventos + Erros` com dados representativos (incluindo *edge cases* históricos encontrados no código).
 2. **Property-Based / State-Machine Invariant Tests:** verificam invariantes universais em qualquer ordem de chamadas (impedindo transições ilegais introduzidas pela consolidação de telas).

@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Order Release Workspace API (WS-001)
   version: 1.0.0
-  description: Contrato da fatia 001-order-release gerado pelo CodeSteer Reforge para o CodeSteer Squad AI.
+  description: Contrato da fatia 001-order-release gerado pelo CodeSteer Reforge para implementação agnóstica de harness.
 paths:
   /api/v1/order-release/queue:
     get:

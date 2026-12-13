@@ -122,7 +122,7 @@ Para aprovar uma consolidação `N → M`, o novo workspace deve:
 
 ## 6. Regra do Protótipo Clicável Pré-Código (Gate 2)
 
-Antes que qualquer linha de código de produção seja gerada pelo **CodeSteer Squad AI**, o `interaction-designer` produz um **protótipo HTML/JS estático e autocontido** em `.reforge/prototype/index.html` com dados de exemplo realistas e atalhos funcionando.
+Antes que qualquer linha de código de produção seja gerada na stack alvo, o `interaction-designer` produz um **protótipo HTML/JS estático e autocontido** em `.reforge/prototype/index.html` com dados de exemplo realistas e atalhos funcionando.
 
 No **Gate 2 (HITL)**, o usuário ou operador real testa esse protótipo para responder:
 1. *"Tudo o que eu precisava ver das antigas 10 telas está aqui sem poluição?"*

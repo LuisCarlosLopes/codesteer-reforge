@@ -43,7 +43,7 @@ Nenhum achado bloqueante identificado.
 
 ## 5. Observações Não-Bloqueantes (Opcional)
 
-- Recomenda-se que o `tester` do **CodeSteer Squad AI** inclua casos de fronteira exatos (`net_total == available_credit` e `max_overdue_days == 15` vs `16`), já previstos em `characterization-cases.yaml`.
+- Recomenda-se que a suíte de testes da implementação alvo inclua casos de fronteira exatos (`net_total == available_credit` e `max_overdue_days == 15` vs `16`), já previstos em `characterization-cases.yaml`.
 
 ---
 

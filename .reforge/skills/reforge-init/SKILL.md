@@ -34,7 +34,7 @@ Todas as escritas ficam estritamente confinadas a `<repo>/.reforge/`:
 - `.reforge/reimagine/` e `.reforge/reimagine/workspaces/` — pasta de artefatos da Fase 2.
 - `.reforge/prototype/` — destino do protótipo HTML/JS clicável pré-código.
 - `.reforge/verification/` e `.reforge/verification/parity-tests/` — artefatos dos Juízes e do `parity-architect` (Fase 3).
-- `.reforge/handoff/slices/` — dossiês de *Thin Slices* prontos para o **CodeSteer Squad AI** (Fase 4).
+- `.reforge/handoff/slices/` — dossiês de *Thin Slices* autossuficientes prontos para implementação em qualquer harness ou equipe de engenharia (Fase 4).
 - `.reforge/staging/` — criado sob demanda apenas se um `SourceAdapter` precisar normalizar encoding ou arquivos binários (ex.: VB6/Delphi no Marco M4), preservando o código original intacto.
 
 ---

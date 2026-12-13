@@ -151,7 +151,7 @@ Escreva o relatório seguindo **exatamente** esta estrutura:
 
 ## 5. Observações Não-Bloqueantes (Opcional)
 
-- `<Notas técnicas ou pontos de atenção para o Parity Architect / Squad AI, sem poder de veto>`
+- `<Notas técnicas ou pontos de atenção para o Parity Architect / harness ou equipe de implementação, sem poder de veto>`
 
 ---
 

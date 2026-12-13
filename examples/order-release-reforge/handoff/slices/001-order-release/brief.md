@@ -2,7 +2,7 @@
 
 - **Projeto Legado de Origem:** `legacy-b2b-erp`
 - **Slug da Fatia:** `001-order-release`
-- **Track Sugerida no CodeSteer Squad AI:** `FEATURE`
+- **Escopo de Entrega:** `FEATURE`
 - **Workspace Consolidado:** `WS-001 — Workspace de Liberação de Pedidos`
 - **Telas Legadas Aposentadas (`6 → 1`):** `SCR-001`, `SCR-002`, `SCR-003`, `SCR-004`, `SCR-005`, `SCR-006`
 - **Shadow IT Absorvido:** `SH-001` (Planilha paralela de margem líquida)

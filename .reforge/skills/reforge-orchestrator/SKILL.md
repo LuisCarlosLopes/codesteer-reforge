@@ -1,6 +1,6 @@
 ---
 name: reforge-orchestrator
-description: Orquestra a maquina de estados fisica do CodeSteer Reforge nas 4 fases (Discovery As-Is, Re-imagination To-Be, Verification e Squad AI Handoff) e nos 3 Gates HITL obrigatorios, aplicando validacoes deterministicas via scripts Python e protocolo de higiene de contexto.
+description: Orquestra a maquina de estados fisica do CodeSteer Reforge nas 4 fases (Discovery As-Is, Re-imagination To-Be, Verification e Handoff de Thin Slices) e nos 3 Gates HITL obrigatorios, aplicando validacoes deterministicas via scripts Python e protocolo de higiene de contexto.
 ---
 
 # `reforge-orchestrator` — Orquestrador das 4 Fases e 3 Gates HITL
@@ -19,11 +19,11 @@ Conduzir o pipeline completo do **CodeSteer Reforge** de forma determinística e
 
 - Repositório legado previamente inicializado com `reforge-init` (presença de `.reforge/state.json` e `.reforge/trace.jsonl`).
 - Acesso às skills canônicas dos **10 agentes** e aos **2 juízes independentes read-only** em `.reforge/`.
-- Ferramentas da tríade de ecossistema:
-  - **CodeSteer Atlas MCP** (`atlas_status`, `atlas_brief`, `atlas_graph`, `atlas_search`, `atlas_context`, `atlas_expand`);
+- Ferramentas operacionais:
+  - **CodeSteer Atlas MCP** (`atlas_status`, `atlas_brief`, `atlas_graph`, `atlas_search`, `atlas_context`, `atlas_expand`) — opcional/recomendado na Camada 0;
   - **CodeSteer File Reader MCP** (leitura cirúrgica de especificações Markdown e tarefas);
   - **CodeSteer Reforge CLI** (`codesteer-reforge` / `scripts/trace.py`, `scripts/ledger_check.py`, `scripts/klm_calc.py`, `scripts/adapter_runner.py`);
-  - Destino de handoff: **CodeSteer Squad AI** (`.memory-bank/`).
+  - **Destino de handoff agnóstico:** dossiês autossuficientes de *Thin Slices* exportáveis para qualquer harness de implementação, IDE agêntica ou equipe de engenharia.
 
 ---
 
@@ -35,7 +35,7 @@ Conduzir o pipeline completo do **CodeSteer Reforge** de forma determinística e
 | **Fase 1 — Discovery As-Is** | 1. `cartographer`<br>2. `rule-excavator`<br>3. `context-interviewer`<br>4. `flow-synthesizer` | `codesteer-reforge check --phase discovery` (`scripts/ledger_check.py`) | **Gate 1 HITL**: validar regras extraídas, resolver 🟡 `INFERRED` / 🔴 `GAP` e confirmar *Shadow IT* |
 | **Fase 2 — Re-imagination To-Be** | 5. `value-curator`<br>6. `ux-consolidator`<br>7. `interaction-designer`<br>8. `target-architect` | `codesteer-reforge klm` (`scripts/klm_calc.py`) + `codesteer-reforge check --phase reimagine` (`scripts/ledger_check.py`) | *(Prepara evidências para a Fase 3 e o Gate 2)* |
 | **Fase 3 — Verification & Outcome Parity** | **Juiz 1 (read-only):** `chesterton-sentinel`<br>**Juiz 2 (read-only):** `ux-ergonomics-judge`<br>9. `parity-architect` | `codesteer-reforge check --phase verification` (`scripts/ledger_check.py`, 5 invariantes 100% fechadas) | **Gate 2 HITL**: testar `.reforge/prototype/index.html`, aprovar auditoria `chesterton-sentinel` (`PASS`), `ux-ergonomics-judge` (`PASS`/`WARN`) e arquitetura alvo |
-| **Fase 4 — Squad AI Handoff** | 10. `slice-packager` | `codesteer-reforge check --phase all` + `codesteer-reforge export-squad --slice <NNN> --target <caminho>` | **Gate 3 HITL**: aprovar *Outcome Parity* após entrega de cada fatia pelo **CodeSteer Squad AI** |
+| **Fase 4 — Slice Packaging & Handoff** | 10. `slice-packager` | `codesteer-reforge check --phase all` + `codesteer-reforge export --slice <NNN> --target <caminho>` | **Gate 3 HITL**: aprovar *Outcome Parity* após entrega de cada fatia no projeto alvo (em qualquer harness ou fluxo de implementação) |
 
 ---
 
@@ -116,7 +116,7 @@ Somente com `gate_1` aprovado em `state.json`:
      codesteer-reforge advance handoff --repo . [--module <slug>]
      ```
 
-### Passo 5 — Conduzir a Fase 4 (*Squad AI Handoff*) e fechar o Gate 3
+### Passo 5 — Conduzir a Fase 4 (*Slice Packaging & Handoff*) e fechar o Gate 3
 
 Somente com `gate_2` aprovado em `state.json`:
 1. Execute o **`slice-packager`** para gerar os dossiês em `handoff/slices/<NNN>-<slug>/`.
@@ -124,12 +124,12 @@ Somente com `gate_2` aprovado em `state.json`:
    ```bash
    codesteer-reforge check --phase all --repo . [--module <slug>]
    ```
-3. Quando o usuário autorizar o diretório alvo, execute o export para o `.memory-bank/` do **CodeSteer Squad AI**:
+3. Quando o usuário autorizar o diretório alvo, execute o export agnóstico da fatia (com `--format generic|memory-bank` ou `--output-dir` conforme a convenção do projeto/harness alvo):
    ```bash
-   codesteer-reforge export-squad --slice <NNN>-<slug> --repo . [--module <slug>] --target <caminho-projeto-alvo>
+   codesteer-reforge export --slice <NNN>-<slug> --repo . [--module <slug>] --target <caminho-projeto-alvo>
    ```
 4. **PARADA OBRIGATÓRIA — Gate 3 HITL (por fatia entregue):**
-   - Após o **CodeSteer Squad AI** implementar a fatia e entregar `quality.md` + testes `@outcome-parity` e `@invariant` verdes, apresente as evidências ao usuário e registre a aprovação do Gate 3 para a fatia em `.reforge/state.json` antes de exportar a próxima fatia.
+   - Após a fatia ser implementada no projeto alvo (em qualquer harness de codificação, IDE agêntica ou por desenvolvedores humanos) com todos os testes `@outcome-parity`, `@invariant`, `@intended-divergence` e `@keyboard-ergonomics` verdes, apresente as evidências ao usuário e registre a aprovação do Gate 3 para a fatia em `.reforge/state.json` antes de exportar a próxima fatia.
 
 ---
 
@@ -146,7 +146,7 @@ Para evitar efeito *lost in the middle* e degradação de qualidade em sistemas 
 
 1. **Nunca pular validadores determinísticos:** toda afirmação de "fase pronta" exige saída real (`exit code 0`) de `scripts/ledger_check.py` / `scripts/klm_calc.py` e atualização física via `scripts/trace.py`.
 2. **Nunca autoaprovar Gates HITL:** `gate_1`, `gate_2` e `gate_3` exigem resposta explícita do usuário humano.
-3. **Nunca duplicar o CodeSteer Squad AI:** o orquestrador para no handoff das *Thin Slices* em `.memory-bank/` e na conferência do Gate 3; nunca substitui `planner`, `implementer`, `code-reviewer` ou `verifier` do Squad AI.
+3. **Agnóstico de harness de implementação:** o orquestrador para no handoff das *Thin Slices* autossuficientes e na conferência objetiva do Gate 3; ele não impõe um harness específico de codificação nem substitui o fluxo de implementação/code-review/PR escolhido pelo time.
 4. **Três fontes de verdade locais:** proibido solicitar profiling de banco em produção ou telemetria/APM ao vivo em qualquer fase.
 5. **Imutabilidade do código legado:** nenhuma fase pode modificar arquivos do projeto legado analisado.
 

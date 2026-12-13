@@ -1,4 +1,4 @@
-"""Exportador determinístico de Thin Slices do CodeSteer Reforge para .memory-bank/ do CodeSteer Squad AI."""
+"""Exportador determinístico e agnóstico de Thin Slices do CodeSteer Reforge."""
 
 from __future__ import annotations
 
@@ -20,9 +20,16 @@ from scripts.trace import (
 CONSTITUTION_START_MARKER: str = "<!-- codesteer-reforge:start -->"
 CONSTITUTION_END_MARKER: str = "<!-- codesteer-reforge:end -->"
 
+VALID_EXPORT_FORMATS: tuple[str, ...] = ("generic", "memory-bank")
+DEFAULT_EXPORT_FORMAT: str = "generic"
+DEFAULT_OUTPUT_DIRS: dict[str, str] = {
+    "generic": "reforge-handoff",
+    "memory-bank": ".memory-bank",
+}
+
 
 class ExportPreconditionError(ValueError):
-    """Erro levantado quando uma ou mais pré-condições de exportação para o Squad AI falham."""
+    """Erro levantado quando uma ou mais pré-condições de exportação da Thin Slice falham."""
 
     def __init__(self, message: str, violations: list[str] | None = None) -> None:
         super().__init__(message)
@@ -31,10 +38,12 @@ class ExportPreconditionError(ValueError):
 
 @dataclass
 class ExportReport:
-    """Resultado consolidado da exportação de uma Thin Slice para .memory-bank/."""
+    """Resultado consolidado da exportação de uma Thin Slice para um projeto alvo."""
 
     slice_slug: str
-    target_memory_bank: Path
+    output_dir: Path
+    slice_output_dir: Path
+    export_format: str = DEFAULT_EXPORT_FORMAT
     written_files: list[Path] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     module: str | None = None
@@ -43,7 +52,9 @@ class ExportReport:
         """Serializa o relatório de exportação para dicionário JSON."""
         payload: dict[str, Any] = {
             "slice_slug": self.slice_slug,
-            "target_memory_bank": str(self.target_memory_bank),
+            "export_format": self.export_format,
+            "output_dir": str(self.output_dir),
+            "slice_output_dir": str(self.slice_output_dir),
             "written_count": len(self.written_files),
             "written_files": [str(path) for path in self.written_files],
             "warnings": list(self.warnings),
@@ -160,7 +171,7 @@ def _build_prd_markdown(
     rule_subset_path: Path,
     warnings: list[str],
 ) -> str:
-    """Combina brief.md e rule-subset.yaml no documento prd.md esperado pelo Squad AI."""
+    """Combina brief.md e rule-subset.yaml no documento prd.md da fatia."""
     sections: list[str] = []
 
     if brief_path.is_file():
@@ -192,7 +203,7 @@ def _build_spec_markdown(
             [
                 f"# Especificação Técnica e Oráculo de Paridade (TSD) — `{slice_slug}`",
                 "",
-                "- **Origem:** CodeSteer Reforge (Fase 4 — Handoff para CodeSteer Squad AI)",
+                "- **Origem:** CodeSteer Reforge (Fase 4 — Handoff Agnóstico de Thin Slice)",
                 f"- **Slug da Fatia:** `{slice_slug}`",
                 "- **Artefatos de Apoio Copiados:** `contracts/`, `acceptance.feature`, `characterization-cases.yaml`",
             ]
@@ -284,45 +295,155 @@ def _build_architecture_markdown(
     return "\n\n---\n\n".join(sections).strip() + "\n"
 
 
-def _build_default_state_yaml(
+def _build_manifest_payload(
     slice_slug: str,
+    export_format: str,
+    output_root: Path,
+    slice_output_dir: Path,
     exported_adrs: list[Path],
-    memory_bank_dir: Path,
     has_constitution: bool,
     has_workspace_spec: bool,
-) -> str:
-    """Gera um state.yaml válido para o Squad AI quando state.initial.yaml não existir."""
+    has_prototype: bool,
+    has_acceptance: bool,
+    has_characterization: bool,
+    has_rule_subset: bool,
+    source_manifest: dict[str, Any] | None,
+    module: str | None,
+) -> dict[str, Any]:
+    """Gera o manifesto estruturado e agnóstico de harness (manifest.yaml) da fatia exportada."""
+    slice_prefix = slice_output_dir.relative_to(output_root).as_posix()
     adr_rel_paths = [
-        f".memory-bank/{path.relative_to(memory_bank_dir).as_posix()}"
+        path.relative_to(output_root).as_posix()
         for path in exported_adrs
     ]
-    prepopulated: dict[str, Any] = {
-        "prd": f".memory-bank/specs/{slice_slug}/prd.md",
-        "spec": f".memory-bank/specs/{slice_slug}/spec.md",
-        "architecture": f".memory-bank/specs/{slice_slug}/architecture.md",
+
+    artifacts: dict[str, Any] = {
+        "handoff_guide": f"{slice_prefix}/HANDOFF.md",
+        "prd": f"{slice_prefix}/prd.md",
+        "spec": f"{slice_prefix}/spec.md",
+        "architecture": f"{slice_prefix}/architecture.md",
     }
     if has_constitution:
-        prepopulated["constitution"] = ".memory-bank/constitution.md"
+        artifacts["constitution"] = "constitution.md"
     if adr_rel_paths:
-        prepopulated["adrs"] = adr_rel_paths
+        artifacts["adrs"] = adr_rel_paths
     if has_workspace_spec:
-        prepopulated["workspace_spec"] = f".memory-bank/specs/{slice_slug}/workspace-spec.md"
+        artifacts["workspace_spec"] = f"{slice_prefix}/workspace-spec.md"
+    if has_prototype:
+        artifacts["prototype"] = f"{slice_prefix}/prototype/index.html"
+    if has_acceptance:
+        artifacts["acceptance_tests"] = f"{slice_prefix}/acceptance.feature"
+    if has_characterization:
+        artifacts["characterization_cases"] = f"{slice_prefix}/characterization-cases.yaml"
+    if has_rule_subset:
+        artifacts["rule_subset"] = f"{slice_prefix}/rule-subset.yaml"
+
+    delivery_scope = "FEATURE"
+    judges: dict[str, str] = {
+        "chesterton_sentinel": "PASS",
+        "ux_ergonomics_judge": "PASS",
+        "ledger_check": "PASS",
+    }
+    if isinstance(source_manifest, dict):
+        raw_scope = source_manifest.get("delivery_scope") or source_manifest.get("track")
+        if isinstance(raw_scope, str) and raw_scope.strip():
+            delivery_scope = raw_scope.strip()
+        raw_judges = source_manifest.get("judges")
+        if isinstance(raw_judges, dict) and raw_judges:
+            judges = {str(k): str(v) for k, v in raw_judges.items()}
 
     payload: dict[str, Any] = {
         "version": 1,
         "slug": slice_slug,
         "source": "codesteer-reforge",
-        "track": "FEATURE",
-        "status": "ready_for_planner",
+        "export_format": export_format,
+        "delivery_scope": delivery_scope,
+        "status": "ready_for_implementation",
         "reforge_gates": {
             "gate_1": "approved",
             "gate_2": "approved",
-            "gate_3": "pending_squad_delivery",
+            "gate_3": "pending_delivery",
         },
-        "prepopulated_artifacts": prepopulated,
-        "next_squad_stage": "planner",
+        "judges": judges,
+        "artifacts": artifacts,
     }
-    return yaml.safe_dump(payload, sort_keys=False, allow_unicode=True)
+    if module:
+        payload["module"] = module
+    return payload
+
+
+def _build_handoff_guide_markdown(
+    slice_slug: str,
+    manifest: dict[str, Any],
+    output_root_label: str,
+) -> str:
+    """Gera HANDOFF.md autossuficiente e agnóstico para qualquer harness ou equipe implementar a fatia."""
+    artifacts = manifest.get("artifacts", {})
+    module = manifest.get("module")
+    delivery_scope = manifest.get("delivery_scope", "FEATURE")
+
+    lines: list[str] = [
+        f"# Handoff da Thin Slice — `{slice_slug}`",
+        "",
+        "Este pacote foi gerado e validado pelo **CodeSteer Reforge** (Gate 1 + Gate 2 aprovados, fechamento matemático 100% e auditoria adversarial aprovada). Ele é **agnóstico de harness de implementação**: pode ser executado por qualquer agente de código, IDE agêntica, framework spec-driven ou equipe de engenharia.",
+        "",
+        f"- **Slug da Fatia:** `{slice_slug}`",
+        f"- **Escopo de Entrega:** `{delivery_scope}`",
+        f"- **Raiz do Pacote no Projeto Alvo:** `{output_root_label}`",
+    ]
+    if module:
+        lines.append(f"- **Módulo de Origem:** `{module}`")
+
+    lines.extend(
+        [
+            "",
+            "---",
+            "",
+            "## 1. Ordem Recomendada de Leitura (para qualquer Harness ou Desenvolvedor)",
+            "",
+            "1. **Regras invioláveis globais (`constitution.md`):** leia antes de planejar qualquer mudança para preservar invariantes de domínio, Postura Soberana e divergências intencionais.",
+            "2. **Contexto e regras da fatia (`prd.md` + `rule-subset.yaml`):** objetivos, escopo In/Out, telas legadas substituídas e vereditos das regras.",
+            "3. **Arquitetura e dados (`architecture.md`):** fronteiras de módulo/domínio, enforcement autoritativo de `state_guard` e modelo de dados.",
+            "4. **Contratos e oráculo de paridade (`spec.md`, `contracts/`, `acceptance.feature`, `characterization-cases.yaml`):** endpoints, casos de fronteira e cenários verificáveis.",
+            "5. **UX consolidada (`workspace-spec.md` + `prototype/index.html`):** densidade `compact`/`comfortable`, atalhos de teclado e protótipo clicável validado por humanos no Gate 2.",
+            "6. **Divergências intencionais (`adrs/`):** mudanças deliberadas aprovadas no Gate 1/2 que **não devem ser revertidas** para imitar o legado.",
+            "",
+            "## 2. Mapa de Artefatos",
+            "",
+            "| Artefato | Caminho Relativo à Raiz do Pacote |",
+            "| --- | --- |",
+        ]
+    )
+
+    for key, value in artifacts.items():
+        if isinstance(value, list):
+            joined = ", ".join(f"`{item}`" for item in value)
+            lines.append(f"| `{key}` | {joined} |")
+        else:
+            lines.append(f"| `{key}` | `{value}` |")
+
+    lines.extend(
+        [
+            "",
+            "## 3. Critérios Objetivos de Aceite (Gate 3 — Outcome Parity)",
+            "",
+            "Independentemente do harness, IDE ou fluxo de desenvolvimento utilizado, a fatia só deve ser considerada concluída quando:",
+            "",
+            "1. Todas as guardas de estado (`state_guard`) estiverem aplicadas autoritativamente na camada de domínio/API (nunca apenas no frontend).",
+            "2. 100% dos cenários de `acceptance.feature` (`@outcome-parity`, `@invariant`, `@intended-divergence`, `@keyboard-ergonomics`) estiverem implementados e verdes na stack alvo.",
+            "3. 100% dos casos de fronteira em `characterization-cases.yaml` estiverem cobertos por testes automatizados verdes.",
+            "4. A interface atender aos requisitos de `workspace-spec.md` e do protótipo `prototype/index.html` aprovado no Gate 2.",
+            "5. Nenhuma divergência intencional registrada em `adrs/` tiver sido revertida.",
+            "",
+            "Após confirmar os critérios acima, registre o fechamento do **Gate 3** no repositório legado:",
+            "",
+            "```bash",
+            f"codesteer-reforge gate gate_3 --repo <caminho-legado> --slice {slice_slug} --approved-by \"<revisor>\"",
+            "```",
+            "",
+        ]
+    )
+    return "\n".join(lines)
 
 
 def _validate_export_preconditions(
@@ -349,7 +470,7 @@ def _validate_export_preconditions(
         gate_2_approved = bool(state_data.get("gates", {}).get("gate_2", {}).get("approved", False))
         if not gate_2_approved:
             violations.append(
-                "Gate 2 ainda não foi aprovado em state.json; aprove o Gate 2 antes de exportar para o Squad AI."
+                "Gate 2 ainda não foi aprovado em state.json; aprove o Gate 2 antes de exportar a fatia."
             )
     else:
         if require_state:
@@ -392,21 +513,55 @@ def _validate_export_preconditions(
     return state_data
 
 
-def export_slice_to_squad(
+def _resolve_output_directories(
+    target_project: Path,
+    export_format: str,
+    output_dir: Path | str | None,
+) -> tuple[Path, Path, str]:
+    """Resolve o diretório raiz de saída, o diretório da coleção de fatias e o rótulo relativo."""
+    if export_format not in VALID_EXPORT_FORMATS:
+        valid = ", ".join(VALID_EXPORT_FORMATS)
+        raise ValueError(f"Formato de exportação inválido '{export_format}'. Use: {valid}.")
+
+    resolved_target = target_project.expanduser().resolve()
+    if output_dir is None:
+        rel_default = DEFAULT_OUTPUT_DIRS[export_format]
+        root_dir = (resolved_target / rel_default).resolve()
+        label = rel_default
+    else:
+        raw_out = Path(output_dir).expanduser()
+        if raw_out.is_absolute():
+            root_dir = raw_out.resolve()
+            try:
+                label = root_dir.relative_to(resolved_target).as_posix()
+            except ValueError:
+                label = str(root_dir)
+        else:
+            root_dir = (resolved_target / raw_out).resolve()
+            label = raw_out.as_posix()
+
+    slices_subdir = "specs" if export_format == "memory-bank" else "slices"
+    return root_dir, root_dir / slices_subdir, label
+
+
+def export_slice(
     reforge_dir: Path,
     slice_slug: str,
     target_project: Path,
     *,
+    export_format: str = DEFAULT_EXPORT_FORMAT,
+    output_dir: Path | str | None = None,
     force: bool = False,
     skip_checks: bool = False,
     require_state: bool = False,
     module: str | None = None,
 ) -> ExportReport:
-    """Exporta uma Thin Slice de .reforge/handoff/slices/<slug>/ para <target>/.memory-bank/.
+    """Exporta uma Thin Slice de .reforge/handoff/slices/<slug>/ para um projeto alvo.
 
-    Segue fielmente o mapeamento de docs/integracao-squad-ai.md e nunca altera arquivos
-    do projeto legado (escreve apenas em <target_project>/.memory-bank/ e, se houver
-    state.json, registra evento `slice_exported` em .reforge/trace.jsonl).
+    Produz um pacote autossuficiente e agnóstico de harness de implementação, podendo ser
+    consumido por qualquer agente de código, IDE, framework spec-driven ou equipe humana.
+    Nunca altera arquivos do projeto legado (escreve apenas no diretório de destino e, se
+    houver state.json, registra evento `slice_exported` em .reforge/trace.jsonl).
     """
     resolved_reforge = reforge_dir.expanduser().resolve()
     slices_root = resolved_reforge / "handoff" / "slices"
@@ -422,6 +577,12 @@ def export_slice_to_squad(
         raise FileNotFoundError(
             f"Fatia '{slice_slug}' não encontrada em {slices_root}. Disponíveis: {available_hint}"
         )
+
+    output_root, slices_collection_dir, output_root_label = _resolve_output_directories(
+        target_project=target_project,
+        export_format=export_format,
+        output_dir=output_dir,
+    )
 
     warnings: list[str] = []
     state_data: dict[str, Any] | None = None
@@ -442,20 +603,19 @@ def export_slice_to_squad(
         str(state_data["module"]) if state_data and state_data.get("module") else None
     )
 
-    memory_bank_dir = target_project.expanduser().resolve() / ".memory-bank"
-    adrs_dir = memory_bank_dir / "adrs"
-    spec_dir = memory_bank_dir / "specs" / slice_slug
+    adrs_dir = output_root / "adrs"
+    slice_output_dir = slices_collection_dir / slice_slug
 
     adrs_dir.mkdir(parents=True, exist_ok=True)
-    spec_dir.mkdir(parents=True, exist_ok=True)
+    slice_output_dir.mkdir(parents=True, exist_ok=True)
 
     written_files: list[Path] = []
 
-    # 1. constitution-patch.md -> .memory-bank/constitution.md (merge idempotente por marcadores).
+    # 1. constitution-patch.md -> <output_root>/constitution.md (merge idempotente por marcadores).
     constitution_patch_path = resolved_reforge / "handoff" / "constitution-patch.md"
     has_constitution = False
     if constitution_patch_path.is_file():
-        constitution_dest = memory_bank_dir / "constitution.md"
+        constitution_dest = output_root / "constitution.md"
         existing = (
             constitution_dest.read_text(encoding="utf-8")
             if constitution_dest.is_file()
@@ -473,7 +633,7 @@ def export_slice_to_squad(
     else:
         warnings.append("handoff/constitution-patch.md não encontrado; constitution.md não atualizado.")
 
-    # 2. intended-divergence-log.md + slices/<slug>/adrs/*.md -> .memory-bank/adrs/ADR-reforge-*.md
+    # 2. intended-divergence-log.md + slices/<slug>/adrs/*.md -> <output_root>/adrs/ADR-reforge-*.md
     adr_prefix = f"ADR-reforge-{active_module}-" if active_module else "ADR-reforge-"
     exported_adrs: list[Path] = []
     divergence_log_path = resolved_reforge / "reimagine" / "intended-divergence-log.md"
@@ -497,12 +657,20 @@ def export_slice_to_squad(
             written_files.append(adr_dest)
             exported_adrs.append(adr_dest)
 
-    # 3. brief.md + rule-subset.yaml -> .memory-bank/specs/<slug>/prd.md
-    prd_dest = spec_dir / "prd.md"
+    # 3. brief.md + rule-subset.yaml -> <slice_output_dir>/prd.md (+ cópia estruturada de rule-subset.yaml)
+    rule_subset_src = slice_dir / "rule-subset.yaml"
+    has_rule_subset = False
+    if rule_subset_src.is_file():
+        rule_subset_dest = slice_output_dir / "rule-subset.yaml"
+        shutil.copy2(rule_subset_src, rule_subset_dest)
+        written_files.append(rule_subset_dest)
+        has_rule_subset = True
+
+    prd_dest = slice_output_dir / "prd.md"
     prd_content = _build_prd_markdown(
         slice_slug=slice_slug,
         brief_path=slice_dir / "brief.md",
-        rule_subset_path=slice_dir / "rule-subset.yaml",
+        rule_subset_path=rule_subset_src,
         warnings=warnings,
     )
     prd_dest.write_text(prd_content, encoding="utf-8", newline="\n")
@@ -515,25 +683,29 @@ def export_slice_to_squad(
         for src_file in sorted(contracts_src.rglob("*"), key=lambda p: p.as_posix()):
             if src_file.is_file():
                 rel_contract = src_file.relative_to(contracts_src)
-                dest_contract = spec_dir / "contracts" / rel_contract
+                dest_contract = slice_output_dir / "contracts" / rel_contract
                 dest_contract.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src_file, dest_contract)
                 written_files.append(dest_contract)
                 copied_contracts.append(src_file)
 
     acceptance_src = slice_dir / "acceptance.feature"
+    has_acceptance = False
     if acceptance_src.is_file():
-        acceptance_dest = spec_dir / "acceptance.feature"
+        acceptance_dest = slice_output_dir / "acceptance.feature"
         shutil.copy2(acceptance_src, acceptance_dest)
         written_files.append(acceptance_dest)
+        has_acceptance = True
 
     characterization_src = slice_dir / "characterization-cases.yaml"
+    has_characterization = False
     if characterization_src.is_file():
-        characterization_dest = spec_dir / "characterization-cases.yaml"
+        characterization_dest = slice_output_dir / "characterization-cases.yaml"
         shutil.copy2(characterization_src, characterization_dest)
         written_files.append(characterization_dest)
+        has_characterization = True
 
-    spec_dest = spec_dir / "spec.md"
+    spec_dest = slice_output_dir / "spec.md"
     spec_content = _build_spec_markdown(
         slice_slug=slice_slug,
         contract_files=copied_contracts,
@@ -545,8 +717,8 @@ def export_slice_to_squad(
     spec_dest.write_text(spec_content, encoding="utf-8", newline="\n")
     written_files.append(spec_dest)
 
-    # 5. architecture-delta.md (+ target-data-model.md) -> .memory-bank/specs/<slug>/architecture.md
-    architecture_dest = spec_dir / "architecture.md"
+    # 5. architecture-delta.md (+ target-data-model.md) -> <slice_output_dir>/architecture.md
+    architecture_dest = slice_output_dir / "architecture.md"
     architecture_content = _build_architecture_markdown(
         slice_slug=slice_slug,
         arch_delta_path=slice_dir / "architecture-delta.md",
@@ -557,54 +729,84 @@ def export_slice_to_squad(
     architecture_dest.write_text(architecture_content, encoding="utf-8", newline="\n")
     written_files.append(architecture_dest)
 
-    # 6. workspace-spec.md (+ prototype/index.html) -> .memory-bank/specs/<slug>/workspace-spec.md
+    # 6. workspace-spec.md (+ prototype/index.html) -> <slice_output_dir>/workspace-spec.md
     workspace_spec_src = slice_dir / "workspace-spec.md"
     has_workspace_spec = False
     if workspace_spec_src.is_file():
-        workspace_spec_dest = spec_dir / "workspace-spec.md"
+        workspace_spec_dest = slice_output_dir / "workspace-spec.md"
         shutil.copy2(workspace_spec_src, workspace_spec_dest)
         written_files.append(workspace_spec_dest)
         has_workspace_spec = True
     else:
         warnings.append("workspace-spec.md não encontrado na fatia.")
 
+    has_prototype = False
     prototype_candidates = [
         slice_dir / "prototype" / "index.html",
         resolved_reforge / "prototype" / "index.html",
     ]
     for proto_src in prototype_candidates:
         if proto_src.is_file():
-            proto_dest = spec_dir / "prototype" / "index.html"
+            proto_dest = slice_output_dir / "prototype" / "index.html"
             proto_dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(proto_src, proto_dest)
             written_files.append(proto_dest)
+            has_prototype = True
             break
 
-    # 7. state.initial.yaml -> .memory-bank/specs/<slug>/state.yaml (ou gera fallback válido)
-    state_initial_src = slice_dir / "state.initial.yaml"
-    state_dest = spec_dir / "state.yaml"
-    if state_initial_src.is_file():
-        shutil.copy2(state_initial_src, state_dest)
-    else:
-        state_dest.write_text(
-            _build_default_state_yaml(
-                slice_slug=slice_slug,
-                exported_adrs=exported_adrs,
-                memory_bank_dir=memory_bank_dir,
-                has_constitution=has_constitution,
-                has_workspace_spec=has_workspace_spec,
-            ),
-            encoding="utf-8",
-            newline="\n",
-        )
-    written_files.append(state_dest)
+    # 7. manifest.yaml (neutro) e HANDOFF.md (guia universal para qualquer harness/equipe).
+    source_manifest: dict[str, Any] | None = None
+    for candidate_name in ("manifest.yaml", "slice-manifest.yaml"):
+        candidate_path = slice_dir / candidate_name
+        if candidate_path.is_file():
+            try:
+                parsed_manifest = yaml.safe_load(candidate_path.read_text(encoding="utf-8"))
+                if isinstance(parsed_manifest, dict):
+                    source_manifest = parsed_manifest
+            except yaml.YAMLError:
+                warnings.append(f"Não foi possível ler metadados de {candidate_name}; usando valores padrão.")
+            break
+
+    manifest_payload = _build_manifest_payload(
+        slice_slug=slice_slug,
+        export_format=export_format,
+        output_root=output_root,
+        slice_output_dir=slice_output_dir,
+        exported_adrs=exported_adrs,
+        has_constitution=has_constitution,
+        has_workspace_spec=has_workspace_spec,
+        has_prototype=has_prototype,
+        has_acceptance=has_acceptance,
+        has_characterization=has_characterization,
+        has_rule_subset=has_rule_subset,
+        source_manifest=source_manifest,
+        module=active_module,
+    )
+    manifest_dest = slice_output_dir / "manifest.yaml"
+    manifest_dest.write_text(
+        yaml.safe_dump(manifest_payload, sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+        newline="\n",
+    )
+    written_files.append(manifest_dest)
+
+    handoff_guide_dest = slice_output_dir / "HANDOFF.md"
+    handoff_guide_content = _build_handoff_guide_markdown(
+        slice_slug=slice_slug,
+        manifest=manifest_payload,
+        output_root_label=output_root_label,
+    )
+    handoff_guide_dest.write_text(handoff_guide_content, encoding="utf-8", newline="\n")
+    written_files.append(handoff_guide_dest)
 
     # 8. Registra evento de auditoria em trace.jsonl quando state.json existir.
     if (resolved_reforge / STATE_FILENAME).is_file():
         current_phase = str((state_data or {}).get("current_phase", "handoff"))
         trace_details: dict[str, Any] = {
             "slice_slug": slice_slug,
-            "target_memory_bank": str(memory_bank_dir),
+            "export_format": export_format,
+            "output_dir": str(output_root),
+            "slice_output_dir": str(slice_output_dir),
             "written_count": len(written_files),
             "forced": force,
         }
@@ -621,7 +823,9 @@ def export_slice_to_squad(
 
     return ExportReport(
         slice_slug=slice_slug,
-        target_memory_bank=memory_bank_dir,
+        output_dir=output_root,
+        slice_output_dir=slice_output_dir,
+        export_format=export_format,
         written_files=written_files,
         warnings=warnings,
         module=active_module,
