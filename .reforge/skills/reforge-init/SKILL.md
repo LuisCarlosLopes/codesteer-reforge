@@ -53,15 +53,19 @@ Todas as escritas ficam estritamente confinadas a `<repo>/.reforge/`:
      e revalide `atlas_status`.
    - **Servidor MCP indisponível (Fallback Gracioso):** emita aviso explícito ao usuário informando que o **CodeSteer Atlas MCP** não respondeu, que o fluxo continuará em modo fallback usando `scripts/adapter_runner.py` e leitura cirúrgica estruturada (incluindo **CodeSteer File Reader MCP** para documentos), porém com **maior consumo de contexto** e necessidade de inspeção redobrada nas citações `caminho:linha`. Nunca pare silenciosamente nem finja que consultou o Atlas.
 
-### Passo 2 — Inicializar a estrutura física `.reforge/`
+### Passo 2 — Inicializar a estrutura física `.reforge/` (ou por módulo com `--module`)
 
 Execute o comando determinístico de bootstrap da CLI (que aciona `scripts/trace.py` internamente):
 
 ```bash
+# Projeto pequeno ou médio (escopo único em .reforge/)
 codesteer-reforge init --repo .
+
+# Projeto grande / monolito (isola o módulo em .reforge/modules/<slug>/)
+codesteer-reforge init --repo . --module <slug-do-modulo>
 ```
 
-Verifique que `.reforge/state.json` e `.reforge/trace.jsonl` foram criados com a fase inicial `init` / `discovery` pronta e com os 3 Gates HITL (`gate_1`, `gate_2`, `gate_3`) marcados como pendentes.
+Verifique que `state.json` e `trace.jsonl` foram criados no diretório isolado com a fase inicial `init` pronta e com os 3 Gates HITL (`gate_1`, `gate_2`, `gate_3`) marcados como pendentes.
 
 ### Passo 3 — Detectar stack e gerar inventário inicial de UI (Read-Only)
 
@@ -69,12 +73,14 @@ Execute o runner determinístico de adaptadores (`scripts/adapter_runner.py` via
 
 ```bash
 codesteer-reforge adapt --repo . --write-inventory
+# Em projetos grandes por módulo:
+codesteer-reforge adapt --repo . --module <slug-do-modulo> --write-inventory
 ```
 
 Avalie o resultado retornado:
-- Confirme qual `SourceAdapter` foi selecionado (no MVP, `DefaultAtlasAdapter` para stacks modernas como TS/JS, Python, Java, C#, Go e SQL; em stacks clássicas suportadas por adapters plugáveis, registre se `.reforge/staging/` foi utilizado).
-- Verifique se `.reforge/discovery/legacy-screens.yaml` foi inicializado com o inventário base de telas/rotas/componentes.
-- Se `unreadable_binaries` não estiver vazio (ex.: DLLs, OCX, binários compilados sem código-fonte), destaque-os imediatamente como futuros itens 🔴 `GAP` para triagem no Gate 1 — nunca tente adivinhar seu comportamento.
+- Confirme qual `SourceAdapter` foi selecionado (`default_atlas` para stacks modernas como TS/JS, Python, Java, C#, Go e SQL; `vb6` ou `delphi` para sistemas desktop clássicos, normalizando encoding/DFM binário em `staging/`).
+- Verifique se `discovery/legacy-screens.yaml` foi inicializado com o inventário base de telas/rotas/componentes.
+- Se `unreadable_binaries` não estiver vazio (ex.: `.frx`, `.ocx`, `.rpt`, `.bpl`, `.dcu`), destaque `discovery/unreadable-binaries-gaps.yaml` imediatamente como itens 🔴 `GAP` para triagem no Gate 1 — nunca tente adivinhar seu comportamento.
 
 ### Passo 4 — Conferir estado inicial e orientar o próximo passo
 
@@ -82,12 +88,14 @@ Execute:
 
 ```bash
 codesteer-reforge status --repo .
+# Ou para um módulo específico:
+codesteer-reforge status --repo . --module <slug-do-modulo>
 ```
 
 Apresente ao usuário um resumo objetivo contendo:
-1. Status do **CodeSteer Atlas MCP** (ativo vs. fallback gracioso);
-2. Adaptador selecionado e quantidade inicial de telas/módulos detectados;
-3. Mapa da árvore criada em `.reforge/`;
+1. Status do **CodeSteer Atlas MCP** (ativo vs. fallback gracioso — reforçando que indexar o codebase com `atlas-index --workspace .` entrega muito mais precisão e menor consumo de tokens);
+2. Adaptador selecionado, escopo (raiz ou `--module <slug>`) e quantidade inicial de telas/módulos detectados;
+3. Mapa da árvore criada em `.reforge/` (ou `.reforge/modules/<slug>/`);
 4. Instrução exata para acionar a skill **`reforge-orchestrator`** e iniciar a **Fase 1 — Discovery As-Is** (começando pelo `cartographer`).
 
 ---

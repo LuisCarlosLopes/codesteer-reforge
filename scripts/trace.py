@@ -156,8 +156,9 @@ def initialize_state(
     repo_path: Path,
     adapter_name: str,
     atlas_indexed: bool,
+    module: str | None = None,
 ) -> dict[str, Any]:
-    """Inicializa .reforge/state.json e registra o evento inicial em .reforge/trace.jsonl."""
+    """Inicializa state.json e registra o evento inicial em trace.jsonl."""
     resolved_dir = reforge_dir.resolve()
     resolved_dir.mkdir(parents=True, exist_ok=True)
     now = utc_now_iso()
@@ -203,19 +204,24 @@ def initialize_state(
             }
         ],
     }
+    if module:
+        state["module"] = module
 
     save_state(resolved_dir, state)
+    details: dict[str, Any] = {
+        "project": project,
+        "repo_path": str(repo_path.resolve()),
+        "adapter": adapter_name,
+        "atlas_indexed": bool(atlas_indexed),
+    }
+    if module:
+        details["module"] = module
     append_trace_event(
         reforge_dir=resolved_dir,
         event_type="session_initialized",
         phase="init",
         actor="reforge-orchestrator",
-        details={
-            "project": project,
-            "repo_path": str(repo_path.resolve()),
-            "adapter": adapter_name,
-            "atlas_indexed": bool(atlas_indexed),
-        },
+        details=details,
         artifacts=[resolved_dir / STATE_FILENAME],
     )
     return state

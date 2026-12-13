@@ -37,34 +37,53 @@ class ExportReport:
     target_memory_bank: Path
     written_files: list[Path] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    module: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Serializa o relatório de exportação para dicionário JSON."""
-        return {
+        payload: dict[str, Any] = {
             "slice_slug": self.slice_slug,
             "target_memory_bank": str(self.target_memory_bank),
             "written_count": len(self.written_files),
             "written_files": [str(path) for path in self.written_files],
             "warnings": list(self.warnings),
         }
+        if self.module:
+            payload["module"] = self.module
+        return payload
 
 
-def _merge_constitution_patch(existing_text: str | None, patch_text: str) -> str:
+def _constitution_markers(module: str | None = None) -> tuple[str, str]:
+    """Retorna os marcadores HTML de início e fim para merge idempotente por escopo."""
+    if module:
+        return (
+            f"<!-- codesteer-reforge:{module}:start -->",
+            f"<!-- codesteer-reforge:{module}:end -->",
+        )
+    return CONSTITUTION_START_MARKER, CONSTITUTION_END_MARKER
+
+
+def _merge_constitution_patch(
+    existing_text: str | None,
+    patch_text: str,
+    module: str | None = None,
+) -> str:
     """Mescla de forma idempotente o patch de constituição usando marcadores HTML dedicados."""
+    start_marker, end_marker = _constitution_markers(module)
     block = (
-        f"{CONSTITUTION_START_MARKER}\n"
+        f"{start_marker}\n"
         f"{patch_text.strip()}\n"
-        f"{CONSTITUTION_END_MARKER}"
+        f"{end_marker}"
     )
 
     if existing_text is None or not existing_text.strip():
         return block + "\n"
 
-    start_idx = existing_text.find(CONSTITUTION_START_MARKER)
-    end_idx = existing_text.find(CONSTITUTION_END_MARKER)
+    start_idx = existing_text.find(start_marker)
+    end_idx = existing_text.find(end_marker)
 
     if start_idx != -1 and end_idx != -1 and end_idx > start_idx:
-        end_after = end_idx + len(CONSTITUTION_END_MARKER)
+        end_after = end_idx + len(end_marker)
         merged = existing_text[:start_idx] + block + existing_text[end_after:]
         return merged.rstrip() + "\n"
 
@@ -381,6 +400,7 @@ def export_slice_to_squad(
     force: bool = False,
     skip_checks: bool = False,
     require_state: bool = False,
+    module: str | None = None,
 ) -> ExportReport:
     """Exporta uma Thin Slice de .reforge/handoff/slices/<slug>/ para <target>/.memory-bank/.
 
@@ -418,6 +438,10 @@ def export_slice_to_squad(
             warnings=warnings,
         )
 
+    active_module: str | None = module or (
+        str(state_data["module"]) if state_data and state_data.get("module") else None
+    )
+
     memory_bank_dir = target_project.expanduser().resolve() / ".memory-bank"
     adrs_dir = memory_bank_dir / "adrs"
     spec_dir = memory_bank_dir / "specs" / slice_slug
@@ -438,7 +462,11 @@ def export_slice_to_squad(
             else None
         )
         patch_content = constitution_patch_path.read_text(encoding="utf-8")
-        merged_constitution = _merge_constitution_patch(existing, patch_content)
+        merged_constitution = _merge_constitution_patch(
+            existing,
+            patch_content,
+            module=active_module,
+        )
         constitution_dest.write_text(merged_constitution, encoding="utf-8")
         written_files.append(constitution_dest)
         has_constitution = True
@@ -446,10 +474,11 @@ def export_slice_to_squad(
         warnings.append("handoff/constitution-patch.md não encontrado; constitution.md não atualizado.")
 
     # 2. intended-divergence-log.md + slices/<slug>/adrs/*.md -> .memory-bank/adrs/ADR-reforge-*.md
+    adr_prefix = f"ADR-reforge-{active_module}-" if active_module else "ADR-reforge-"
     exported_adrs: list[Path] = []
     divergence_log_path = resolved_reforge / "reimagine" / "intended-divergence-log.md"
     if divergence_log_path.is_file():
-        div_dest = adrs_dir / "ADR-reforge-intended-divergence-log.md"
+        div_dest = adrs_dir / f"{adr_prefix}intended-divergence-log.md"
         shutil.copy2(divergence_log_path, div_dest)
         written_files.append(div_dest)
         exported_adrs.append(div_dest)
@@ -457,11 +486,12 @@ def export_slice_to_squad(
     slice_adrs_dir = slice_dir / "adrs"
     if slice_adrs_dir.is_dir():
         for adr_file in sorted(slice_adrs_dir.glob("*.md"), key=lambda p: p.name):
-            target_name = (
-                adr_file.name
-                if adr_file.name.startswith("ADR-reforge-")
-                else f"ADR-reforge-{adr_file.name}"
-            )
+            if adr_file.name.startswith(adr_prefix):
+                target_name = adr_file.name
+            elif adr_file.name.startswith("ADR-reforge-") and not active_module:
+                target_name = adr_file.name
+            else:
+                target_name = f"{adr_prefix}{adr_file.name}"
             adr_dest = adrs_dir / target_name
             shutil.copy2(adr_file, adr_dest)
             written_files.append(adr_dest)
@@ -568,20 +598,23 @@ def export_slice_to_squad(
         )
     written_files.append(state_dest)
 
-    # 8. Registra evento de auditoria em .reforge/trace.jsonl quando state.json existir.
+    # 8. Registra evento de auditoria em trace.jsonl quando state.json existir.
     if (resolved_reforge / STATE_FILENAME).is_file():
         current_phase = str((state_data or {}).get("current_phase", "handoff"))
+        trace_details: dict[str, Any] = {
+            "slice_slug": slice_slug,
+            "target_memory_bank": str(memory_bank_dir),
+            "written_count": len(written_files),
+            "forced": force,
+        }
+        if active_module:
+            trace_details["module"] = active_module
         append_trace_event(
             reforge_dir=resolved_reforge,
             event_type="slice_exported",
             phase=current_phase,
             actor="codesteer-reforge-cli",
-            details={
-                "slice_slug": slice_slug,
-                "target_memory_bank": str(memory_bank_dir),
-                "written_count": len(written_files),
-                "forced": force,
-            },
+            details=trace_details,
             artifacts=written_files,
         )
 
@@ -590,4 +623,5 @@ def export_slice_to_squad(
         target_memory_bank=memory_bank_dir,
         written_files=written_files,
         warnings=warnings,
+        module=active_module,
     )

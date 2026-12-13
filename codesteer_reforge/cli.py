@@ -14,7 +14,12 @@ from rich.table import Table
 from codesteer_reforge import __version__
 from codesteer_reforge.eval_runner import run_eval_suite
 from codesteer_reforge.installer import SUPPORTED_IDES, VALID_SCOPES, install_reforge_assets
-from codesteer_reforge.paths import resolve_klm_budget_path, resolve_reforge_dir
+from codesteer_reforge.paths import (
+    list_reforge_modules,
+    resolve_klm_budget_path,
+    resolve_reforge_dir,
+    validate_module_slug,
+)
 from codesteer_reforge.squad_exporter import ExportPreconditionError, export_slice_to_squad
 from scripts.adapter_runner import run_adapter
 from scripts.klm_calc import evaluate_klm_budget, format_klm_markdown
@@ -31,7 +36,7 @@ from scripts.trace import (
 console = Console()
 err_console = Console(stderr=True)
 
-# Subdiretórios padrão criados exclusivamente dentro de .reforge/ durante o init.
+# Subdiretórios padrão criados exclusivamente dentro de .reforge/ (ou .reforge/modules/<slug>/) durante o init.
 REFORGE_STANDARD_SUBDIRS: tuple[Path, ...] = (
     Path("discovery"),
     Path("reimagine"),
@@ -73,6 +78,85 @@ def _emit_json(payload: dict[str, Any]) -> None:
     typer.echo(json.dumps(payload, ensure_ascii=False, indent=2))
 
 
+def _resolve_cli_reforge_dir(target: Path, module: str | None) -> Path:
+    """Resolve o diretório Reforge validando o slug de módulo com erro amigável na CLI."""
+    try:
+        return resolve_reforge_dir(target, module=module)
+    except ValueError as exc:
+        err_console.print(f"[bold red]Erro no parâmetro --module:[/bold red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+
+def _resolve_cli_klm_path(target: Path, module: str | None) -> Path:
+    """Resolve klm-budget.yaml considerando --module com erro amigável na CLI."""
+    try:
+        return resolve_klm_budget_path(target, module=module)
+    except ValueError as exc:
+        err_console.print(f"[bold red]Erro no parâmetro --module:[/bold red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+
+def _build_modules_summary(modules: list[tuple[str, Path]]) -> list[dict[str, Any]]:
+    """Coleta resumo estruturado de todos os módulos inicializados em .reforge/modules/."""
+    summary: list[dict[str, Any]] = []
+    for slug, module_dir in modules:
+        try:
+            mod_state = load_state(module_dir)
+            gates = mod_state.get("gates", {})
+            summary.append(
+                {
+                    "module": slug,
+                    "reforge_dir": str(module_dir),
+                    "initialized": True,
+                    "current_phase": mod_state.get("current_phase", "-"),
+                    "adapter": mod_state.get("adapter", "-"),
+                    "atlas_indexed": bool(mod_state.get("atlas_indexed", False)),
+                    "gate_1": gates.get("gate_1", {}).get("status", "pending"),
+                    "gate_2": gates.get("gate_2", {}).get("status", "pending"),
+                    "gate_3": gates.get("gate_3", {}).get("status", "pending"),
+                }
+            )
+        except FileNotFoundError:
+            summary.append(
+                {
+                    "module": slug,
+                    "reforge_dir": str(module_dir),
+                    "initialized": False,
+                    "current_phase": "uninitialized",
+                    "adapter": "-",
+                    "atlas_indexed": False,
+                    "gate_1": "pending",
+                    "gate_2": "pending",
+                    "gate_3": "pending",
+                }
+            )
+    return summary
+
+
+def _render_modules_table(modules_summary: list[dict[str, Any]], title: str) -> None:
+    """Exibe tabela Rich consolidada dos módulos inicializados em .reforge/modules/."""
+    table = Table(title=title)
+    table.add_column("Módulo", style="bold cyan")
+    table.add_column("Fase")
+    table.add_column("Gate 1")
+    table.add_column("Gate 2")
+    table.add_column("Gate 3")
+    table.add_column("Adaptador")
+    table.add_column("Atlas")
+    for item in modules_summary:
+        atlas_str = "[green]Ativo[/green]" if item["atlas_indexed"] else "[yellow]Fallback[/yellow]"
+        table.add_row(
+            str(item["module"]),
+            str(item["current_phase"]),
+            str(item["gate_1"]),
+            str(item["gate_2"]),
+            str(item["gate_3"]),
+            str(item["adapter"]),
+            atlas_str,
+        )
+    console.print(table)
+
+
 def _version_callback(value: bool) -> None:
     """Exibe a versão atual da CLI e encerra imediatamente."""
     if value:
@@ -107,34 +191,79 @@ def status_cmd(
             help="Caminho do repositório legado ou diretamente do diretório .reforge/.",
         ),
     ] = Path("."),
+    module: Annotated[
+        str | None,
+        typer.Option(
+            "--module",
+            "-m",
+            help="Slug do módulo em projetos grandes (isola artefatos em .reforge/modules/<slug>/).",
+        ),
+    ] = None,
     as_json: Annotated[
         bool,
         typer.Option("--json", help="Emite o status completo em formato JSON."),
     ] = False,
 ) -> None:
-    """Exibe o estado físico atual da sessão em .reforge/state.json e presença dos artefatos."""
-    reforge_dir = resolve_reforge_dir(repo)
+    """Exibe o estado físico atual da sessão em state.json e presença dos artefatos."""
+    reforge_dir = _resolve_cli_reforge_dir(repo, module)
+    discovered_modules = list_reforge_modules(repo) if module is None else []
+
     try:
         state = load_state(reforge_dir)
     except FileNotFoundError as exc:
+        # Em projetos grandes multi-módulo sem state.json raiz, exibe visão consolidada dos módulos.
+        if module is None and discovered_modules:
+            modules_summary = _build_modules_summary(discovered_modules)
+            payload = {
+                "initialized": True,
+                "multi_module": True,
+                "repo_path": str(repo.expanduser().resolve()),
+                "module_count": len(modules_summary),
+                "modules": modules_summary,
+            }
+            if as_json:
+                _emit_json(payload)
+                return
+            _render_modules_table(
+                modules_summary,
+                title="CodeSteer Reforge — Painel Consolidado de Módulos (.reforge/modules/)",
+            )
+            console.print(
+                "[dim]Dica: use --module <slug> para inspecionar os detalhes e artefatos de um módulo específico.[/dim]"
+            )
+            return
+
         if as_json:
-            _emit_json({"initialized": False, "reforge_dir": str(reforge_dir), "error": str(exc)})
+            _emit_json(
+                {
+                    "initialized": False,
+                    "module": module,
+                    "reforge_dir": str(reforge_dir),
+                    "error": str(exc),
+                }
+            )
         else:
+            mod_flag = f" --module {module}" if module else ""
             err_console.print(
                 f"[bold red]Sessão não inicializada:[/bold red] {exc}\n"
-                f"Execute [cyan]codesteer-reforge init --repo {repo}[/cyan] para criar .reforge/."
+                f"Execute [cyan]codesteer-reforge init --repo {repo}{mod_flag}[/cyan] para inicializar."
             )
         raise typer.Exit(code=1) from exc
 
     artifacts_status = {
         rel_path: (reforge_dir / rel_path).is_file() for rel_path in STATUS_TRACKED_ARTIFACTS
     }
-    payload = {
+    payload: dict[str, Any] = {
         "initialized": True,
         "reforge_dir": str(reforge_dir),
         "state": state,
         "artifacts": artifacts_status,
     }
+    active_module = module or state.get("module")
+    if active_module:
+        payload["module"] = active_module
+    if discovered_modules:
+        payload["modules"] = _build_modules_summary(discovered_modules)
 
     if as_json:
         _emit_json(payload)
@@ -143,8 +272,10 @@ def status_cmd(
     atlas_label = "[green]Ativo (.code-index)[/green]" if state.get("atlas_indexed") else (
         "[yellow]Fallback gracioso (sem .code-index)[/yellow]"
     )
+    module_line = f"[bold]Módulo:[/bold] [magenta]{active_module}[/magenta]\n" if active_module else ""
     header = (
         f"[bold]Projeto:[/bold] {state.get('project', '-')}\n"
+        f"{module_line}"
         f"[bold]Repositório:[/bold] {state.get('repo_path', '-')}\n"
         f"[bold]Diretório Reforge:[/bold] {reforge_dir}\n"
         f"[bold]Fase atual:[/bold] [cyan]{state.get('current_phase', '-')}[/cyan]\n"
@@ -178,13 +309,19 @@ def status_cmd(
         )
     console.print(gates_table)
 
-    artifacts_table = Table(title="Artefatos Físicos em .reforge/")
+    artifacts_table = Table(title="Artefatos Físicos")
     artifacts_table.add_column("Artefato", style="cyan")
     artifacts_table.add_column("Presente")
     for rel_path, exists in artifacts_status.items():
         mark = "[green]SIM[/green]" if exists else "[dim]NÃO[/dim]"
         artifacts_table.add_row(rel_path, mark)
     console.print(artifacts_table)
+
+    if discovered_modules:
+        _render_modules_table(
+            payload["modules"],
+            title="Módulos Paralelos Detectados (.reforge/modules/)",
+        )
 
 
 @app.command("init")
@@ -197,6 +334,14 @@ def init_cmd(
             help="Caminho do repositório legado alvo (leitura estritamente read-only).",
         ),
     ] = Path("."),
+    module: Annotated[
+        str | None,
+        typer.Option(
+            "--module",
+            "-m",
+            help="Slug do módulo em projetos grandes (isola tudo em .reforge/modules/<slug>/).",
+        ),
+    ] = None,
     project: Annotated[
         str | None,
         typer.Option(
@@ -209,7 +354,7 @@ def init_cmd(
         bool,
         typer.Option(
             "--write-inventory",
-            help="Grava discovery/legacy-screens.yaml automaticamente dentro de .reforge/.",
+            help="Grava discovery/legacy-screens.yaml automaticamente dentro do diretório Reforge.",
         ),
     ] = False,
     as_json: Annotated[
@@ -217,14 +362,22 @@ def init_cmd(
         typer.Option("--json", help="Emite o resultado da inicialização em JSON."),
     ] = False,
 ) -> None:
-    """Inicializa .reforge/ de forma 100% isolada e read-only sobre o código legado."""
+    """Inicializa .reforge/ (ou .reforge/modules/<slug>/) de forma 100% isolada e read-only sobre o legado."""
     resolved_repo = repo.expanduser().resolve()
     if not resolved_repo.exists() or not resolved_repo.is_dir():
         err_console.print(f"[bold red]Erro:[/bold red] Repositório não encontrado: {repo}")
         raise typer.Exit(code=1)
 
+    normalized_module: str | None = None
+    if module is not None:
+        try:
+            normalized_module = validate_module_slug(module)
+        except ValueError as exc:
+            err_console.print(f"[bold red]Erro no parâmetro --module:[/bold red] {exc}")
+            raise typer.Exit(code=1) from exc
+
     project_name = (project or resolved_repo.name).strip()
-    reforge_dir = resolved_repo / ".reforge"
+    reforge_dir = resolve_reforge_dir(resolved_repo, module=normalized_module)
 
     # Cria exclusivamente subdiretórios dentro de .reforge/, nunca toca no código legado.
     reforge_dir.mkdir(parents=True, exist_ok=True)
@@ -248,10 +401,12 @@ def init_cmd(
         repo_path=resolved_repo,
         adapter_name=str(adapter_result["adapter"]),
         atlas_indexed=atlas_indexed,
+        module=normalized_module,
     )
 
-    payload = {
+    payload: dict[str, Any] = {
         "reforge_dir": str(reforge_dir),
+        "module": normalized_module,
         "state": state,
         "adapter_detection": adapter_result["detection"],
         "artifacts": adapter_result["artifacts"],
@@ -272,10 +427,12 @@ def init_cmd(
     atlas_status = (
         "[green]Índice .code-index encontrado[/green]"
         if atlas_indexed
-        else "[yellow]Sem .code-index (rode 'atlas-index --workspace .' para indexação completa)[/yellow]"
+        else "[yellow]Sem .code-index (rode 'atlas-index --workspace .' para melhor precisão e menor uso de tokens)[/yellow]"
     )
+    module_line = f"[bold]Módulo:[/bold] [magenta]{normalized_module}[/magenta]\n" if normalized_module else ""
     body = (
         f"[bold]Projeto:[/bold] {project_name}\n"
+        f"{module_line}"
         f"[bold]Diretório isolado:[/bold] {reforge_dir}\n"
         f"[bold]Adaptador selecionado:[/bold] {adapter_result['adapter']} "
         f"(confiança {detection['confidence']:.2f})\n"
@@ -305,12 +462,20 @@ def adapt_cmd(
             help="Caminho do repositório legado alvo (estritamente read-only).",
         ),
     ] = Path("."),
+    module: Annotated[
+        str | None,
+        typer.Option(
+            "--module",
+            "-m",
+            help="Slug do módulo em projetos grandes (usa .reforge/modules/<slug>/ como saída padrão).",
+        ),
+    ] = None,
     output: Annotated[
         Path | None,
         typer.Option(
             "--output",
             "-o",
-            help="Diretório de saída do Reforge (padrão: <repo>/.reforge quando houver staging ou inventário).",
+            help="Diretório de saída do Reforge (sobrescreve o padrão .reforge/ ou .reforge/modules/<slug>/).",
         ),
     ] = None,
     adapter: Annotated[
@@ -335,8 +500,8 @@ def adapt_cmd(
 ) -> None:
     """Detecta a stack do legado e extrai inventário de UI via SourceAdapter em modo read-only."""
     resolved_repo = repo.expanduser().resolve()
-    # run_adapter só cria .reforge/staging quando requires_staging=True ou write_inventory=True.
-    effective_output = output if output is not None else (resolved_repo / ".reforge")
+    # run_adapter só cria staging/discovery quando requires_staging=True ou write_inventory=True.
+    effective_output = output if output is not None else _resolve_cli_reforge_dir(resolved_repo, module)
 
     try:
         result = run_adapter(
@@ -359,8 +524,10 @@ def adapt_cmd(
     langs = ", ".join(detection.get("detected_languages") or []) or "nenhuma detectada"
     converted_count = len(artifacts.get("converted_files") or {})
     unreadable_count = len(artifacts.get("unreadable_binaries") or [])
+    module_line = f"[bold]Módulo:[/bold] [magenta]{module}[/magenta]\n" if module else ""
     body = (
         f"[bold]SourceAdapter:[/bold] {result['adapter']} (confiança {detection['confidence']:.2f})\n"
+        f"{module_line}"
         f"[bold]Repositório:[/bold] {result['repo_path']}\n"
         f"[bold]Linguagens:[/bold] {langs}\n"
         f"[bold]Staging obrigatório:[/bold] {'sim' if detection['requires_staging'] else 'não'}\n"
@@ -493,6 +660,14 @@ def check_cmd(
             help="Caminho alternativo do repositório ou diretório Reforge (compatível com --root).",
         ),
     ] = None,
+    module: Annotated[
+        str | None,
+        typer.Option(
+            "--module",
+            "-m",
+            help="Slug do módulo em projetos grandes (valida .reforge/modules/<slug>/).",
+        ),
+    ] = None,
     phase: Annotated[
         str,
         typer.Option(
@@ -515,7 +690,7 @@ def check_cmd(
 ) -> None:
     """Valida todos os artefatos YAML contra os JSON Schemas e as 5 invariantes de fechamento."""
     chosen_target = target or repo or Path(".")
-    reforge_dir = resolve_reforge_dir(chosen_target)
+    reforge_dir = _resolve_cli_reforge_dir(chosen_target, module)
 
     try:
         report = check_reforge_dir(
@@ -533,7 +708,9 @@ def check_cmd(
 
     status_badge = "[bold green]PASS[/bold green]" if report.passed else "[bold red]FAIL[/bold red]"
     summary = report.summary
+    module_line = f"[bold]Módulo:[/bold] [magenta]{module}[/magenta]\n" if module else ""
     panel_body = (
+        f"{module_line}"
         f"[bold]Diretório:[/bold] {reforge_dir}\n"
         f"[bold]Fase:[/bold] {report.phase} | [bold]Status:[/bold] {status_badge}\n"
         f"[bold]Regras:[/bold] {summary.get('rules_total', 0)} | "
@@ -584,6 +761,14 @@ def klm_cmd(
             help="Caminho alternativo para klm-budget.yaml ou diretório Reforge.",
         ),
     ] = None,
+    module: Annotated[
+        str | None,
+        typer.Option(
+            "--module",
+            "-m",
+            help="Slug do módulo em projetos grandes (lê .reforge/modules/<slug>/reimagine/klm-budget.yaml).",
+        ),
+    ] = None,
     fail_on_regression: Annotated[
         bool,
         typer.Option(
@@ -609,7 +794,7 @@ def klm_cmd(
 ) -> None:
     """Calcula o orçamento ergonômico KLM-GOMS comparando fluxo legado vs. novo workspace."""
     chosen_target = target or file or Path(".")
-    klm_path = resolve_klm_budget_path(chosen_target)
+    klm_path = _resolve_cli_klm_path(chosen_target, module)
 
     try:
         report = evaluate_klm_budget(klm_path=klm_path, min_reduction_pct=min_reduction)
@@ -622,7 +807,8 @@ def klm_cmd(
     elif markdown:
         typer.echo(format_klm_markdown(report))
     else:
-        table = Table(title=f"Orçamento KLM-GOMS — {report.workspace_id}")
+        title_suffix = f" ({module})" if module else ""
+        table = Table(title=f"Orçamento KLM-GOMS — {report.workspace_id}{title_suffix}")
         table.add_column("Tarefa", style="bold")
         table.add_column("Legado (s)", justify="right")
         table.add_column("Alvo (s)", justify="right")
@@ -693,6 +879,14 @@ def gate_cmd(
             help="Caminho do repositório legado ou diretório .reforge/.",
         ),
     ] = Path("."),
+    module: Annotated[
+        str | None,
+        typer.Option(
+            "--module",
+            "-m",
+            help="Slug do módulo em projetos grandes (.reforge/modules/<slug>/).",
+        ),
+    ] = None,
     notes: Annotated[
         str,
         typer.Option("--notes", help="Observações ou justificativa da decisão do gate."),
@@ -714,7 +908,7 @@ def gate_cmd(
     ] = False,
 ) -> None:
     """Registra aprovação ou rejeição humana de um Gate HITL após validar pré-condições físicas."""
-    reforge_dir = resolve_reforge_dir(repo)
+    reforge_dir = _resolve_cli_reforge_dir(repo, module)
 
     try:
         state = record_gate_approval(
@@ -734,14 +928,16 @@ def gate_cmd(
         return
 
     decision = "[bold red]REJEITADO[/bold red]" if reject else "[bold green]APROVADO[/bold green]"
+    module_line = f"[bold]Módulo:[/bold] [magenta]{module}[/magenta]\n" if module else ""
     extra = f"\n[bold]Fatia:[/bold] {slice_id}" if slice_id else ""
     console.print(
         Panel(
+            f"{module_line}"
             f"[bold]Gate:[/bold] {gate_name}\n"
             f"[bold]Decisão:[/bold] {decision}\n"
             f"[bold]Responsável:[/bold] {approved_by}{extra}\n"
             f"[bold]Observações:[/bold] {notes or '-'}",
-            title="Decisão HITL Registrada em .reforge/state.json",
+            title="Decisão HITL Registrada em state.json",
             expand=False,
         )
     )
@@ -761,6 +957,14 @@ def advance_cmd(
             help="Caminho do repositório legado ou diretório .reforge/.",
         ),
     ] = Path("."),
+    module: Annotated[
+        str | None,
+        typer.Option(
+            "--module",
+            "-m",
+            help="Slug do módulo em projetos grandes (.reforge/modules/<slug>/).",
+        ),
+    ] = None,
     actor: Annotated[
         str,
         typer.Option("--actor", help="Identificador do agente ou operador que solicita o avanço."),
@@ -770,8 +974,8 @@ def advance_cmd(
         typer.Option("--json", help="Emite o estado atualizado em JSON."),
     ] = False,
 ) -> None:
-    """Avança a fase da máquina de estados em .reforge/state.json validando pré-condições."""
-    reforge_dir = resolve_reforge_dir(repo)
+    """Avança a fase da máquina de estados em state.json validando pré-condições."""
+    reforge_dir = _resolve_cli_reforge_dir(repo, module)
 
     try:
         state = advance_phase(
@@ -787,8 +991,10 @@ def advance_cmd(
         _emit_json(state)
         return
 
+    module_line = f"[bold]Módulo:[/bold] [magenta]{module}[/magenta]\n" if module else ""
     console.print(
         Panel(
+            f"{module_line}"
             f"[bold]Nova fase ativa:[/bold] [cyan]{state['current_phase']}[/cyan]\n"
             f"[bold]Ator:[/bold] {actor}\n"
             f"[bold]Atualizado em:[/bold] {state.get('updated_at', '-')}",
@@ -824,6 +1030,14 @@ def export_squad_cmd(
             help="Caminho do repositório legado ou diretamente do diretório de artefatos Reforge.",
         ),
     ] = Path("."),
+    module: Annotated[
+        str | None,
+        typer.Option(
+            "--module",
+            "-m",
+            help="Slug do módulo em projetos grandes (.reforge/modules/<slug>/); preserva ADRs e constitution.md de múltiplos módulos sem colisão.",
+        ),
+    ] = None,
     force: Annotated[
         bool,
         typer.Option(
@@ -837,7 +1051,7 @@ def export_squad_cmd(
     ] = False,
 ) -> None:
     """Exporta uma Thin Slice validada diretamente para .memory-bank/ do CodeSteer Squad AI."""
-    reforge_dir = resolve_reforge_dir(repo)
+    reforge_dir = _resolve_cli_reforge_dir(repo, module)
 
     try:
         report = export_slice_to_squad(
@@ -845,6 +1059,7 @@ def export_squad_cmd(
             slice_slug=slice_slug,
             target_project=target,
             force=force,
+            module=validate_module_slug(module) if module is not None else None,
         )
     except (ExportPreconditionError, FileNotFoundError, ValueError) as exc:
         if as_json:
@@ -860,7 +1075,9 @@ def export_squad_cmd(
         _emit_json(report.to_dict())
         return
 
+    module_line = f"[bold]Módulo:[/bold] [magenta]{report.module}[/magenta]\n" if report.module else ""
     body = (
+        f"{module_line}"
         f"[bold]Fatia exportada:[/bold] [cyan]{report.slice_slug}[/cyan]\n"
         f"[bold]Destino .memory-bank/:[/bold] {report.target_memory_bank}\n"
         f"[bold]Arquivos gerados:[/bold] {len(report.written_files)}"

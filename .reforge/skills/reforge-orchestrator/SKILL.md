@@ -55,68 +55,78 @@ Sempre comece qualquer turno executando:
 
 ```bash
 codesteer-reforge status --repo .
+# Em projetos grandes / monolitos com módulos isolados:
+codesteer-reforge status --repo . --module <slug-do-modulo>
 ```
 
-Se `.reforge/state.json` não existir, interrompa e instrua o usuário a executar `reforge-init` primeiro.
+Se `state.json` não existir, interrompa e instrua o usuário a executar `reforge-init` primeiro. *(Nos comandos abaixo, acrescente `--module <slug>` sempre que estiver operando em modo multi-módulo em `.reforge/modules/<slug>/`.)*
 
 ### Passo 2 — Conduzir a Fase 1 (*Discovery As-Is*) e pausar no Gate 1
 
 1. Execute em sequência estrita:
-   - **`cartographer`** → gera `.reforge/discovery/surface.json` e `.reforge/discovery/modules.md`;
-   - **`rule-excavator`** → gera `.reforge/discovery/rule-ledger.yaml` e `.reforge/discovery/state-machines.md`;
-   - **`context-interviewer`** → conduz entrevista (máx. 8 perguntas), cataloga screenshots opcionais, gera `.reforge/discovery/user-context.md`, `.reforge/discovery/shadow-it.yaml`, atualiza `legacy-screens.yaml` e registra `SH-NNN` em `rule-ledger.yaml`;
-   - **`flow-synthesizer`** → aplica Event Storming leve, gera `.reforge/discovery/decision-flows.md`, `.reforge/discovery/invariants.yaml` e o resumo de triagem do Gate 1.
+   - **`cartographer`** → gera `discovery/surface.json` e `discovery/modules.md`;
+   - **`rule-excavator`** → gera `discovery/rule-ledger.yaml` e `discovery/state-machines.md`;
+   - **`context-interviewer`** → conduz entrevista (máx. 8 perguntas), cataloga screenshots opcionais, gera `discovery/user-context.md`, `discovery/shadow-it.yaml`, atualiza `legacy-screens.yaml` e registra `SH-NNN` em `rule-ledger.yaml`;
+   - **`flow-synthesizer`** → aplica Event Storming leve, gera `discovery/decision-flows.md`, `discovery/invariants.yaml` e o resumo de triagem do Gate 1.
 2. Execute a validação determinística obrigatória:
    ```bash
-   codesteer-reforge check --phase discovery --repo .
+   codesteer-reforge check --phase discovery --repo . [--module <slug>]
    ```
    Se retornar código diferente de `0`, corrija os erros apontados por `scripts/ledger_check.py` antes de apresentar o Gate 1.
 3. **PARADA OBRIGATÓRIA — Gate 1 HITL:**
    - Apresente ao usuário o resumo executivo com contagem de regras 🟢 `CONFIRMED`, lista explícita de todos os itens 🟡 `INFERRED` e 🔴 `GAP`, telas legadas candidatas à consolidação/aposentadoria e itens `SH-*` de *Shadow IT*.
    - **Proibido avançar para a Fase 2** até que o usuário confirme explicitamente a aprovação do Gate 1.
-   - Após aprovação explícita do humano, registre o Gate 1 na máquina de estados via `scripts/trace.py` / CLI (ex.: `codesteer-reforge gate --gate 1 --decision approved --repo .` ou comando equivalente de registro de gate).
+   - Após aprovação explícita do humano, registre o Gate 1 e avance a fase:
+     ```bash
+     codesteer-reforge gate gate_1 --repo . [--module <slug>] --approved-by "<nome>" --notes "Gate 1 aprovado"
+     codesteer-reforge advance reimagine --repo . [--module <slug>]
+     ```
 
 ### Passo 3 — Conduzir a Fase 2 (*Re-imagination To-Be*)
 
-Somente com `gate_1` aprovado em `.reforge/state.json`:
+Somente com `gate_1` aprovado em `state.json`:
 1. Execute em sequência estrita:
-   - **`value-curator`** → gera `.reforge/reimagine/rule-decisions.yaml` e `.reforge/reimagine/intended-divergence-log.md`;
-   - **`ux-consolidator`** → aplica OOUX (ORCA) e gera `.reforge/reimagine/ux-consolidation-map.yaml` e `.reforge/reimagine/information-architecture.md`;
-   - **`interaction-designer`** → aplica Postura Soberana, gera `.reforge/reimagine/workspaces/<slug>.md`, `.reforge/reimagine/klm-budget.yaml` e `.reforge/prototype/index.html`;
-   - **`target-architect`** → gera `.reforge/reimagine/target-architecture.md`, `.reforge/reimagine/target-data-model.md` e `.reforge/reimagine/thin-slices.yaml`.
+   - **`value-curator`** → gera `reimagine/rule-decisions.yaml` e `reimagine/intended-divergence-log.md`;
+   - **`ux-consolidator`** → aplica OOUX (ORCA) e gera `reimagine/ux-consolidation-map.yaml` e `reimagine/information-architecture.md`;
+   - **`interaction-designer`** → aplica Postura Soberana, gera `reimagine/workspaces/<slug>.md`, `reimagine/klm-budget.yaml` e `prototype/index.html`;
+   - **`target-architect`** → gera `reimagine/target-architecture.md`, `reimagine/target-data-model.md` e `reimagine/thin-slices.yaml`.
 2. Execute os validadores determinísticos:
    ```bash
-   codesteer-reforge klm --file .reforge/reimagine/klm-budget.yaml
-   codesteer-reforge check --phase reimagine --repo .
+   codesteer-reforge klm --repo . [--module <slug>] --fail-on-regression
+   codesteer-reforge check --phase reimagine --repo . [--module <slug>]
    ```
    Qualquer falha em schema, alocação de regra `ui_impact: true`, `GAP` aberto ou ausência de `DIV-NNN` bloqueia a passagem para a Fase 3.
 
 ### Passo 4 — Conduzir a Fase 3 (*Verification & Outcome Parity*) e pausar no Gate 2
 
 1. Invoque os **2 Juízes Independentes Read-Only** em contexto isolado (eles nunca editam as especificações que auditam):
-   - **`chesterton-sentinel`** → produz `.reforge/verification/chesterton-judgement.md` com veredito `PASS` ou `BLOCK`.
-   - **`ux-ergonomics-judge`** → produz `.reforge/verification/ux-judgement.md` com veredito `PASS`, `WARN` ou `BLOCK`.
+   - **`chesterton-sentinel`** → produz `verification/chesterton-judgement.md` com veredito `PASS` ou `BLOCK`.
+   - **`ux-ergonomics-judge`** → produz `verification/ux-judgement.md` com veredito `PASS`, `WARN` ou `BLOCK`.
 2. Se `chesterton-sentinel` ou `ux-ergonomics-judge` retornar **`BLOCK`**, retorne obrigatoriamente ao agente correspondente da Fase 2 (`value-curator`, `ux-consolidator`, `interaction-designer` ou `target-architect`), corrija os achados, revalide `ledger_check.py`/`klm_calc.py` e reexecute os juízes.
-3. Com os juízes liberados, execute o **`parity-architect`** para gerar `.reforge/verification/parity-matrix.yaml` e `.reforge/verification/parity-tests/*.feature`.
+3. Com os juízes liberados, execute o **`parity-architect`** para gerar `verification/parity-matrix.yaml` e `verification/parity-tests/*.feature`.
 4. Execute a validação fechada completa:
    ```bash
-   codesteer-reforge check --phase verification --repo .
+   codesteer-reforge check --phase verification --repo . [--module <slug>]
    ```
 5. **PARADA OBRIGATÓRIA — Gate 2 HITL:**
-   - Instrua o usuário a abrir e testar o protótipo clicável `.reforge/prototype/index.html` no navegador, revisar `chesterton-judgement.md`, `ux-judgement.md`, o ganho calculado pelo `klm_calc.py` e `target-architecture.md` / `thin-slices.yaml`.
-   - **Proibido avançar para a Fase 4** sem aprovação explícita do humano no Gate 2 registrada em `.reforge/state.json`.
+   - Instrua o usuário a abrir e testar o protótipo clicável `prototype/index.html` no navegador, revisar `chesterton-judgement.md`, `ux-judgement.md`, o ganho calculado pelo `klm_calc.py` e `target-architecture.md` / `thin-slices.yaml`.
+   - **Proibido avançar para a Fase 4** sem aprovação explícita do humano no Gate 2 registrada em `state.json`:
+     ```bash
+     codesteer-reforge gate gate_2 --repo . [--module <slug>] --approved-by "<nome>" --notes "Gate 2 aprovado"
+     codesteer-reforge advance handoff --repo . [--module <slug>]
+     ```
 
 ### Passo 5 — Conduzir a Fase 4 (*Squad AI Handoff*) e fechar o Gate 3
 
-Somente com `gate_2` aprovado em `.reforge/state.json`:
-1. Execute o **`slice-packager`** para gerar os dossiês em `.reforge/handoff/slices/<NNN>-<slug>/`.
+Somente com `gate_2` aprovado em `state.json`:
+1. Execute o **`slice-packager`** para gerar os dossiês em `handoff/slices/<NNN>-<slug>/`.
 2. Rode a validação final:
    ```bash
-   codesteer-reforge check --phase all --repo .
+   codesteer-reforge check --phase all --repo . [--module <slug>]
    ```
 3. Quando o usuário autorizar o diretório alvo, execute o export para o `.memory-bank/` do **CodeSteer Squad AI**:
    ```bash
-   codesteer-reforge export-squad --slice <NNN>-<slug> --target <caminho-projeto-alvo>
+   codesteer-reforge export-squad --slice <NNN>-<slug> --repo . [--module <slug>] --target <caminho-projeto-alvo>
    ```
 4. **PARADA OBRIGATÓRIA — Gate 3 HITL (por fatia entregue):**
    - Após o **CodeSteer Squad AI** implementar a fatia e entregar `quality.md` + testes `@outcome-parity` e `@invariant` verdes, apresente as evidências ao usuário e registre a aprovação do Gate 3 para a fatia em `.reforge/state.json` antes de exportar a próxima fatia.
