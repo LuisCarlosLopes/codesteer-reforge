@@ -1,4 +1,4 @@
-"""Testes da suíte de calibração evals/, ativos canônicos _reforge/ e protótipo clicável."""
+"""Testes da suíte de calibração evals/, ativos canônicos .reforge/ e protótipo clicável."""
 
 from __future__ import annotations
 
@@ -106,7 +106,7 @@ def test_eval_case_02_detects_planted_defect_def_002c_undocumented_div_001() -> 
 
 
 def test_canonical_skills_and_judges_structure_frontmatter_and_ecosystem_compliance() -> None:
-    """Audita as 12 skills e 2 juízes em _reforge/ quanto a catálogo, frontmatter e restrição de ecossistema."""
+    """Audita as 12 skills e 2 juízes em .reforge/ quanto a catálogo, frontmatter e restrição de ecossistema."""
     skills_dir = CANONICAL_REFORGE_DIR / "skills"
     agents_dir = CANONICAL_REFORGE_DIR / "agents"
 

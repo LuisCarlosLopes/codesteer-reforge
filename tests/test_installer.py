@@ -148,7 +148,7 @@ def test_uninstall_removes_only_reforge_symlinks_and_preserves_user_files(tmp_pa
     real_user_agent.unlink()
     real_user_agent.write_text("# Custom user agent\n", encoding="utf-8")
 
-    # Substitui uma skill em .kiro/skills/ por symlink externo (fora de _reforge/).
+    # Substitui uma skill em .kiro/skills/ por symlink externo (fora de .reforge/).
     external_skill_src = tmp_path / "external-skill"
     external_skill_src.mkdir()
     (external_skill_src / "SKILL.md").write_text("# External skill\n", encoding="utf-8")

@@ -69,8 +69,8 @@ Registro das decisões estruturantes que governam o desenho e a implementação 
 
 ---
 
-## ADR-007 — Empacotamento Python/`uv`/Typer e Distribuição Canônica `_reforge/`
+## ADR-007 — Empacotamento Python/`uv`/Typer e Distribuição Canônica `.reforge/`
 - **Status:** Aceito
 - **Contexto:** Manter coerência operacional com o restante do ecossistema CodeSteer no macOS e em múltiplas IDEs (Cursor, Claude Code, Antigravity, Copilot, Kiro).
-- **Decisão:** Desenvolver o Reforge em Python 3.11+ com `uv` + `Typer` + `PyYAML` + `jsonschema` + `pytest`, mantendo skills/agentes canônicos em `_reforge/` e distribuindo via symlinks na CLI (`codesteer-reforge install`).
+- **Decisão:** Desenvolver o Reforge em Python 3.11+ com `uv` + `Typer` + `PyYAML` + `jsonschema` + `pytest`, mantendo skills/agentes canônicos em `.reforge/` e distribuindo via symlinks na CLI (`codesteer-reforge install`).
 - **Consequências:** Instalação uniforme, zero divergência de conteúdo entre IDEs e validação determinística local sem custos extras de runtime.

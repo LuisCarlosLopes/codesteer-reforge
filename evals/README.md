@@ -31,5 +31,5 @@ codesteer-reforge check --root evals/cases/02-planted-illegal-transition-and-gap
 codesteer-reforge klm --file evals/cases/03-planted-klm-regression-and-shortcut-conflict/reimagine/klm-budget.yaml
 ```
 
-### 2. Calibração dos Juízes Adversariais (`_reforge/agents/`)
+### 2. Calibração dos Juízes Adversariais (`.reforge/agents/`)
 Execute `chesterton-sentinel` (para `00`, `01`, `02`) e `ux-ergonomics-judge` (para `00`, `03`) apontando para cada diretório de caso em modo estritamente *read-only* e compare o veredito emitido com `expected_verdict` no respectivo `eval.yaml`.

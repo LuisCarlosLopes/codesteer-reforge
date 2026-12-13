@@ -21,7 +21,14 @@ htmlcov/
 
 # CodeSteer / Reforge locais (gerados em execuções e testes)
 .code-index/
-.reforge/
+.reforge/state.json
+.reforge/trace.jsonl
+.reforge/discovery/
+.reforge/reimagine/
+.reforge/prototype/
+.reforge/verification/
+.reforge/handoff/
+.reforge/staging/
 codesteer.local.yaml
 .memory-bank/specs/*/trace.jsonl
 

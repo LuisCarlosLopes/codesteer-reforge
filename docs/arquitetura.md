@@ -158,7 +158,7 @@ codesteer-reforge/
 ├── schemas/
 ├── scripts/                  # trace.py, ledger_check.py, klm_calc.py, adapter_runner.py
 ├── adapters/                 # base.py, registry.py, default_atlas.py (+ vb6/ e delphi/ no M4)
-├── _reforge/                 # Fonte canonica distribuida via symlinks para IDEs
+├── .reforge/                 # Fonte canonica distribuida via symlinks para IDEs
 │   ├── skills/
 │   └── agents/
 ├── codesteer_reforge/        # CLI Typer (install, status, check, klm, export-squad)

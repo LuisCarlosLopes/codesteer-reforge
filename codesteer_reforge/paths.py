@@ -54,11 +54,27 @@ def get_schemas_dir() -> Path:
 
 
 def get_canonical_reforge_dir() -> Path:
-    """Retorna o diretório canônico contendo skills/ e agents/ para distribuição multi-IDE."""
-    return _resolve_package_resource(
-        repo_subdir="_reforge",
-        bundled_subdir="bundled_reforge",
-        label="artefatos canônicos (_reforge)",
+    """Retorna o diretório canônico (.reforge/) contendo skills/ e agents/ para distribuição multi-IDE."""
+    package_dir = Path(__file__).resolve().parent
+    candidates: list[Path] = [
+        package_dir.parent / ".reforge",
+        package_dir / "bundled_reforge",
+    ]
+    for candidate in candidates:
+        if (candidate / "skills").is_dir() and (candidate / "agents").is_dir():
+            return candidate.resolve()
+
+    try:
+        resource = importlib.resources.files("codesteer_reforge").joinpath("bundled_reforge")
+        resource_path = Path(str(resource))
+        if (resource_path / "skills").is_dir() and (resource_path / "agents").is_dir():
+            return resource_path.resolve()
+    except (ModuleNotFoundError, TypeError, OSError):
+        pass
+
+    raise FileNotFoundError(
+        "Não foi possível localizar o diretório de artefatos canônicos (.reforge/ com skills/ e agents/ "
+        "na raiz do repositório ou bundled_reforge/ no pacote)."
     )
 
 

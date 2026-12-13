@@ -18,7 +18,7 @@ Conduzir o pipeline completo do **CodeSteer Reforge** de forma determinística e
 ## Pré-condições e Entradas
 
 - Repositório legado previamente inicializado com `reforge-init` (presença de `.reforge/state.json` e `.reforge/trace.jsonl`).
-- Acesso às skills canônicas dos **10 agentes** e aos **2 juízes independentes read-only** em `_reforge/`.
+- Acesso às skills canônicas dos **10 agentes** e aos **2 juízes independentes read-only** em `.reforge/`.
 - Ferramentas da tríade de ecossistema:
   - **CodeSteer Atlas MCP** (`atlas_status`, `atlas_brief`, `atlas_graph`, `atlas_search`, `atlas_context`, `atlas_expand`);
   - **CodeSteer File Reader MCP** (leitura cirúrgica de especificações Markdown e tarefas);

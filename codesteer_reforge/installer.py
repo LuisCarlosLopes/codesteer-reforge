@@ -1,4 +1,4 @@
-"""Instalador multi-IDE via symlinks idempotentes a partir de _reforge/."""
+"""Instalador multi-IDE via symlinks idempotentes a partir de .reforge/."""
 
 from __future__ import annotations
 
@@ -168,7 +168,7 @@ def _is_path_inside(child: Path, parent: Path) -> bool:
 
 
 def _symlink_points_to_canonical(link_path: Path, canonical_dir: Path) -> bool:
-    """Verifica com segurança se um symlink existente aponta para dentro de _reforge/."""
+    """Verifica com segurança se um symlink existente aponta para dentro de .reforge/."""
     if not link_path.is_symlink():
         return False
     try:
@@ -182,8 +182,13 @@ def _symlink_points_to_canonical(link_path: Path, canonical_dir: Path) -> bool:
     if _is_path_inside(resolved_target, canonical_dir):
         return True
 
-    # Trata symlinks antigos que apontam para outra cópia de _reforge/ ou bundled_reforge/.
-    return any(part in {"_reforge", "bundled_reforge"} for part in resolved_target.parts)
+    # Trata symlinks antigos ou de outra cópia canônica (.reforge/, _reforge/ ou bundled_reforge/).
+    parts = resolved_target.parts
+    for idx, part in enumerate(parts):
+        if part in {".reforge", "_reforge", "bundled_reforge"} and idx + 1 < len(parts):
+            if parts[idx + 1] in {"skills", "agents"}:
+                return True
+    return False
 
 
 def _compute_link_target(
@@ -231,12 +236,12 @@ def install_reforge_assets(
     canonical_dir: Path | None = None,
     home_dir: Path | None = None,
 ) -> InstallReport:
-    """Cria, atualiza ou remove symlinks de _reforge/skills e _reforge/agents para as IDEs.
+    """Cria, atualiza ou remove symlinks de .reforge/skills e .reforge/agents para as IDEs.
 
     A operação é estritamente idempotente e compatível com macOS e Linux:
     - Na instalação, nunca sobrescreve arquivos reais do usuário sem `force=True`.
     - Na desinstalação (`uninstall=True`), remove exclusivamente symlinks que apontam
-      para artefatos gerenciados pelo CodeSteer Reforge (`_reforge/`).
+      para artefatos gerenciados pelo CodeSteer Reforge (`.reforge/`).
     """
     normalized_scope = scope.strip().lower()
     if normalized_scope not in VALID_SCOPES:
@@ -252,7 +257,7 @@ def install_reforge_assets(
     )
     if not resolved_canonical.is_dir():
         raise FileNotFoundError(
-            f"Diretório canônico _reforge não encontrado: {resolved_canonical}"
+            f"Diretório canônico .reforge não encontrado: {resolved_canonical}"
         )
 
     resolved_home = (home_dir or Path.home()).expanduser().resolve()
@@ -464,7 +469,7 @@ def _process_uninstall(
                 source=source_path,
                 destination=dest_path,
                 status="skipped",
-                reason="Symlink externo preservado (não aponta para _reforge/).",
+                reason="Symlink externo preservado (não aponta para .reforge/).",
             )
         )
         return

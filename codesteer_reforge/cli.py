@@ -425,7 +425,7 @@ def install_cmd(
         typer.Option("--json", help="Emite o relatório estruturado da instalação em JSON."),
     ] = False,
 ) -> None:
-    """Distribui skills e subagentes de _reforge/ via symlinks para as IDEs suportadas."""
+    """Distribui skills e subagentes de .reforge/ via symlinks para as IDEs suportadas."""
     try:
         report = install_reforge_assets(
             ide=ide,

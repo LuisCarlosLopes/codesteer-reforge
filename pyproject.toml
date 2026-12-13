@@ -27,7 +27,7 @@ packages = ["codesteer_reforge", "scripts", "adapters"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "schemas" = "codesteer_reforge/bundled_schemas"
-"_reforge" = "codesteer_reforge/bundled_reforge"
+".reforge" = "codesteer_reforge/bundled_reforge"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

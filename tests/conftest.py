@@ -13,7 +13,7 @@ import yaml
 REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 EXAMPLE_ORDER_RELEASE_DIR: Path = REPO_ROOT / "examples" / "order-release-reforge"
 EVALS_DIR: Path = REPO_ROOT / "evals"
-CANONICAL_REFORGE_DIR: Path = REPO_ROOT / "_reforge"
+CANONICAL_REFORGE_DIR: Path = REPO_ROOT / ".reforge"
 SCHEMAS_DIR: Path = REPO_ROOT / "schemas"
 
 

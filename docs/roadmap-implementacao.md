@@ -23,7 +23,7 @@ Este roadmap organiza a construção do **CodeSteer Reforge** em 5 marcos increm
 **Objetivo:** construir o orquestrador, o instalador multi-IDE e os 4 agentes da Fase 1 (*Discovery As-Is*).
 
 ### Tasks do Marco M1
-- [x] **M1.1 — Instalador multi-IDE (`codesteer-reforge install`):** espelhar `_reforge/skills/` e `_reforge/agents/` via symlinks para Cursor, Claude Code, Antigravity, Copilot e Kiro, mais comando `init` no projeto alvo (verifica `atlas_status`).
+- [x] **M1.1 — Instalador multi-IDE (`codesteer-reforge install`):** espelhar `.reforge/skills/` e `.reforge/agents/` via symlinks para Cursor, Claude Code, Antigravity, Copilot e Kiro, mais comando `init` no projeto alvo (verifica `atlas_status`).
 - [x] **M1.2 — `reforge-orchestrator` (Fase 1 + Gate 1):** implementar `SKILL.md` com invocação obrigatória de `trace.py` e pausa no Gate 1.
 - [x] **M1.3 — `cartographer` + `rule-excavator`:** skills instruídas a consultar `atlas_brief`, `atlas_graph`, `atlas_search`, `atlas_context` e `atlas_expand` (com fallback gracioso sem Atlas) gerando `surface.json` e `rule-ledger.yaml`.
 - [x] **M1.4 — `context-interviewer` + `flow-synthesizer`:** roteiro estruturado de entrevista (máximo 8 perguntas focadas em dores de UX e *Shadow IT*), leitura opcional de screenshots e geração de *Event Storming* leve (`decision-flows.md` e `invariants.yaml`).
@@ -49,7 +49,7 @@ Este roadmap organiza a construção do **CodeSteer Reforge** em 5 marcos increm
 **Objetivo:** fechar a malha de confiança (Gate 2) e exportar *Thin Slices* prontas para o loop do **CodeSteer Squad AI**.
 
 ### Tasks do Marco M3
-- [x] **M3.1 — Juízes independentes read-only (`_reforge/agents/`):** implementar `chesterton-sentinel.md` e `ux-ergonomics-judge.md` com critérios objetivos de `PASS` / `WARN` / `BLOCK`.
+- [x] **M3.1 — Juízes independentes read-only (`.reforge/agents/`):** implementar `chesterton-sentinel.md` e `ux-ergonomics-judge.md` com critérios objetivos de `PASS` / `WARN` / `BLOCK`.
 - [x] **M3.2 — `parity-architect`:** gerar `parity-matrix.yaml` e cenários em `parity-tests/*.feature` (*Characterization*, *Invariants*, *Outcome Parity*, *Intended Divergence*).
 - [x] **M3.3 — `slice-packager` + comando `codesteer-reforge export-squad`:** materializar dossiê da fatia diretamente na estrutura `.memory-bank/` do **CodeSteer Squad AI** (conforme `docs/integracao-squad-ai.md`) e suportar fechamento do Gate 3.
 - [x] **M3.4 — Suíte `evals/` com defeitos plantados:** criar no mínimo 3 casos de teste com falhas plantadas (regra `PRESERVE` omitida na fusão `N → M`, transição ilegal exposta sem guarda de estado, regressão KLM por perda de atalhos) validando que os juízes e o `ledger_check.py` bloqueiam 100% dos casos defeituosos.

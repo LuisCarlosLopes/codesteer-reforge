@@ -217,8 +217,8 @@ def test_gate_2_blocks_when_chesterton_judgement_has_explicit_block(tmp_path: Pa
 def test_gate_2_blocks_canonical_veredito_final_block_template(tmp_path: Path) -> None:
     """Impede aprovação do Gate 2 usando o template oficial `- **Veredito Final:** `BLOCK`` dos juízes.
 
-    Audita conformidade exata com o template obrigatório em `_reforge/agents/chesterton-sentinel.md`
-    e `_reforge/agents/ux-ergonomics-judge.md`.
+    Audita conformidade exata com o template obrigatório em `.reforge/agents/chesterton-sentinel.md`
+    e `.reforge/agents/ux-ergonomics-judge.md`.
     """
     repo_dir = tmp_path / "repo"
     repo_dir.mkdir()
