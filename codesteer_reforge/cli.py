@@ -558,7 +558,7 @@ def install_cmd(
         str,
         typer.Option(
             "--scope",
-            help=f"Escopo de instalação dos symlinks: {', '.join(VALID_SCOPES)}.",
+            help=f"Escopo de instalação dos ativos: {', '.join(VALID_SCOPES)}.",
         ),
     ] = "project",
     target: Annotated[
@@ -571,13 +571,13 @@ def install_cmd(
     ] = Path("."),
     dry_run: Annotated[
         bool,
-        typer.Option("--dry-run", help="Simula a operação sem criar nem remover symlinks."),
+        typer.Option("--dry-run", help="Simula a operação sem criar nem remover arquivos/symlinks."),
     ] = False,
     uninstall: Annotated[
         bool,
         typer.Option(
             "--uninstall",
-            help="Remove apenas symlinks gerenciados pelo CodeSteer Reforge (preserva arquivos reais).",
+            help="Remove apenas symlinks e arquivos TOML gerenciados pelo CodeSteer Reforge (preserva arquivos reais).",
         ),
     ] = False,
     force: Annotated[
@@ -592,7 +592,7 @@ def install_cmd(
         typer.Option("--json", help="Emite o relatório estruturado da instalação em JSON."),
     ] = False,
 ) -> None:
-    """Distribui skills e subagentes de .reforge/ via symlinks para as IDEs suportadas."""
+    """Distribui skills e subagentes de .reforge/ para as IDEs/harnesses suportados (symlinks + TOML no Codex)."""
     try:
         report = install_reforge_assets(
             ide=ide,

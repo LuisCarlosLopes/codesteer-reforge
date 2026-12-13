@@ -1,24 +1,31 @@
-"""Testes do instalador multi-IDE via symlinks em codesteer_reforge/installer.py."""
+"""Testes do instalador multi-IDE (symlinks e subagentes TOML do Codex) em codesteer_reforge/installer.py."""
 
 from __future__ import annotations
 
 import os
+import tomllib
 from pathlib import Path
 
 from codesteer_reforge.installer import (
-    PROJECT_IDE_DIRS,
+    GLOBAL_IDE_AGENT_DIRS,
+    GLOBAL_IDE_SKILL_DIRS,
+    PROJECT_IDE_AGENT_DIRS,
+    PROJECT_IDE_SKILL_DIRS,
     SUPPORTED_IDES,
     discover_canonical_assets,
     install_reforge_assets,
+    render_codex_agent_toml,
 )
 from tests.conftest import CANONICAL_REFORGE_DIR
 
 
-def test_install_reforge_assets_all_five_ides_project_scope(tmp_path: Path) -> None:
-    """Valida criação e resolução dos symlinks de 12 skills e 2 juízes nas 5 IDEs suportadas."""
+def test_install_reforge_assets_all_six_ides_project_scope(tmp_path: Path) -> None:
+    """Valida criação e resolução de 12 skills e 2 juízes nas 6 IDEs/harnesses suportados."""
     skills, agents = discover_canonical_assets(CANONICAL_REFORGE_DIR)
     assert len(skills) == 12
     assert len(agents) == 2
+    assert "codex" in SUPPORTED_IDES
+    assert len(SUPPORTED_IDES) == 6
 
     target_project = tmp_path / "target-project"
     target_project.mkdir()
@@ -37,18 +44,175 @@ def test_install_reforge_assets_all_five_ides_project_scope(tmp_path: Path) -> N
     assert len(report.updated) == 0
 
     for ide_name in SUPPORTED_IDES:
-        ide_base = target_project / PROJECT_IDE_DIRS[ide_name]
+        skills_dir = target_project / PROJECT_IDE_SKILL_DIRS[ide_name]
+        agents_dir = target_project / PROJECT_IDE_AGENT_DIRS[ide_name]
+
         for skill_dir in skills:
-            link_path = ide_base / "skills" / skill_dir.name
+            link_path = skills_dir / skill_dir.name
             assert link_path.is_symlink()
             assert link_path.resolve() == skill_dir.resolve()
             assert (link_path / "SKILL.md").is_file()
 
         for agent_file in agents:
-            link_path = ide_base / "agents" / agent_file.name
-            assert link_path.is_symlink()
-            assert link_path.resolve() == agent_file.resolve()
-            assert link_path.is_file()
+            if ide_name == "codex":
+                toml_path = agents_dir / f"{agent_file.stem}.toml"
+                assert toml_path.is_file()
+                assert not toml_path.is_symlink()
+                parsed = tomllib.loads(toml_path.read_text(encoding="utf-8"))
+                assert parsed["name"] == agent_file.stem
+                assert isinstance(parsed["description"], str) and len(parsed["description"]) >= 20
+                assert isinstance(parsed["developer_instructions"], str)
+                assert len(parsed["developer_instructions"]) > 100
+            else:
+                link_path = agents_dir / agent_file.name
+                assert link_path.is_symlink()
+                assert link_path.resolve() == agent_file.resolve()
+                assert link_path.is_file()
+
+
+def test_install_codex_global_scope_and_idempotency(tmp_path: Path) -> None:
+    """Valida instalação global do Codex (~/.agents/skills e ~/.codex/agents/*.toml) e idempotência."""
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+
+    first = install_reforge_assets(
+        ide="codex",
+        scope="global",
+        canonical_dir=CANONICAL_REFORGE_DIR,
+        home_dir=fake_home,
+    )
+    assert first.has_conflicts is False
+    assert len(first.created) == 14
+    assert len(first.skipped) == 0
+
+    skills_dir = fake_home / GLOBAL_IDE_SKILL_DIRS["codex"]
+    agents_dir = fake_home / GLOBAL_IDE_AGENT_DIRS["codex"]
+    assert skills_dir == fake_home / ".agents" / "skills"
+    assert agents_dir == fake_home / ".codex" / "agents"
+
+    assert (skills_dir / "reforge-orchestrator").is_symlink()
+    assert (skills_dir / "reforge-orchestrator" / "SKILL.md").is_file()
+
+    sentinel_toml = agents_dir / "chesterton-sentinel.toml"
+    ux_toml = agents_dir / "ux-ergonomics-judge.toml"
+    assert sentinel_toml.is_file() and not sentinel_toml.is_symlink()
+    assert ux_toml.is_file() and not ux_toml.is_symlink()
+
+    sentinel_data = tomllib.loads(sentinel_toml.read_text(encoding="utf-8"))
+    assert sentinel_data["name"] == "chesterton-sentinel"
+    assert "Chesterton Sentinel" in sentinel_data["developer_instructions"]
+
+    # Reexecução deve ser 100% idempotente.
+    second = install_reforge_assets(
+        ide="codex",
+        scope="global",
+        canonical_dir=CANONICAL_REFORGE_DIR,
+        home_dir=fake_home,
+    )
+    assert len(second.created) == 0
+    assert len(second.updated) == 0
+    assert len(second.conflicts) == 0
+    assert len(second.skipped) == 14
+
+
+def test_install_codex_updates_managed_toml_protects_user_files_and_uninstalls_safely(
+    tmp_path: Path,
+) -> None:
+    """Valida atualização de TOML gerenciado, proteção contra conflitos de usuário e uninstall seguro no Codex."""
+    target_project = tmp_path / "codex-project"
+    target_project.mkdir()
+
+    # Pré-cria um arquivo real do usuário em .codex/agents/chesterton-sentinel.toml.
+    user_toml = target_project / ".codex" / "agents" / "chesterton-sentinel.toml"
+    user_toml.parent.mkdir(parents=True, exist_ok=True)
+    user_toml.write_text(
+        'name = "chesterton-sentinel"\ndescription = "custom"\ndeveloper_instructions = "custom"\n',
+        encoding="utf-8",
+    )
+
+    first = install_reforge_assets(
+        ide="codex",
+        scope="project",
+        target_root=target_project,
+        canonical_dir=CANONICAL_REFORGE_DIR,
+        force=False,
+    )
+    assert first.has_conflicts is True
+    assert len(first.conflicts) == 1
+    assert first.conflicts[0].name == "chesterton-sentinel.toml"
+    assert len(first.created) == 13
+    assert 'description = "custom"' in user_toml.read_text(encoding="utf-8")
+
+    # Modifica o arquivo gerenciado ux-ergonomics-judge.toml (mantendo cabeçalho managed) para simular versão antiga.
+    managed_ux = target_project / ".codex" / "agents" / "ux-ergonomics-judge.toml"
+    managed_ux.write_text(
+        "# Managed by codesteer-reforge (source: ux-ergonomics-judge.md)\n"
+        'name = "ux-ergonomics-judge"\n'
+        'description = "outdated"\n'
+        'developer_instructions = "outdated"\n',
+        encoding="utf-8",
+    )
+
+    # Sem --force: atualiza o arquivo gerenciado desatualizado, mas continua protegendo o arquivo real do usuário.
+    second = install_reforge_assets(
+        ide="codex",
+        scope="project",
+        target_root=target_project,
+        canonical_dir=CANONICAL_REFORGE_DIR,
+        force=False,
+    )
+    assert len(second.updated) == 1
+    assert second.updated[0].name == "ux-ergonomics-judge.toml"
+    assert len(second.conflicts) == 1
+    assert second.conflicts[0].name == "chesterton-sentinel.toml"
+
+    # Desinstalação remove somente symlinks de skills + TOML gerenciado, preservando o arquivo real do usuário.
+    uninstalled = install_reforge_assets(
+        ide="codex",
+        scope="project",
+        target_root=target_project,
+        canonical_dir=CANONICAL_REFORGE_DIR,
+        uninstall=True,
+    )
+    assert len(uninstalled.removed) == 13
+    assert len(uninstalled.skipped) == 1
+    assert uninstalled.skipped[0].name == "chesterton-sentinel.toml"
+    assert user_toml.is_file()
+    assert not managed_ux.exists()
+    assert not (target_project / ".agents" / "skills" / "cartographer").exists()
+
+    # Com --force, substitui o arquivo real do usuário pelo TOML gerenciado.
+    forced = install_reforge_assets(
+        ide="codex",
+        scope="project",
+        target_root=target_project,
+        canonical_dir=CANONICAL_REFORGE_DIR,
+        force=True,
+    )
+    assert forced.has_conflicts is False
+    assert len(forced.updated) == 1
+    assert forced.updated[0].name == "chesterton-sentinel.toml"
+    assert "--force" in forced.updated[0].reason
+    parsed = tomllib.loads(user_toml.read_text(encoding="utf-8"))
+    assert parsed["name"] == "chesterton-sentinel"
+
+
+def test_render_codex_agent_toml_escapes_backslashes_and_triple_quotes(tmp_path: Path) -> None:
+    """Garante escape válido em TOML mesmo quando instruções contêm barras invertidas e aspas triplas."""
+    sample_md = tmp_path / "edge-judge.md"
+    sample_md.write_text(
+        '---\nname: edge-judge\ndescription: Juiz com "aspas" e \\barra\\.\n---\n\n'
+        '# Instruções\n\nUse `"""bloco"""` e caminho `C:\\legado\\app.frm`.\n',
+        encoding="utf-8",
+    )
+
+    filename, rendered = render_codex_agent_toml(sample_md)
+    assert filename == "edge-judge.toml"
+    parsed = tomllib.loads(rendered)
+    assert parsed["name"] == "edge-judge"
+    assert parsed["description"] == 'Juiz com "aspas" e \\barra\\.'
+    assert '"""bloco"""' in parsed["developer_instructions"]
+    assert r"C:\legado\app.frm" in parsed["developer_instructions"]
 
 
 def test_install_is_idempotent_on_rerun(tmp_path: Path) -> None:
@@ -113,7 +277,7 @@ def test_install_protects_user_real_files_and_supports_force(tmp_path: Path) -> 
 
 
 def test_install_dry_run_creates_nothing(tmp_path: Path) -> None:
-    """Modo dry_run relata ações planejadas sem criar diretórios ou symlinks no disco."""
+    """Modo dry_run relata ações planejadas sem criar diretórios, arquivos ou symlinks no disco."""
     target_project = tmp_path / "dry-run-project"
     target_project.mkdir()
 
@@ -126,7 +290,7 @@ def test_install_dry_run_creates_nothing(tmp_path: Path) -> None:
     )
 
     assert report.dry_run is True
-    assert len(report.created) == 5 * 14
+    assert len(report.created) == len(SUPPORTED_IDES) * 14
     assert list(target_project.iterdir()) == []
 
 

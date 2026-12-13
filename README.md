@@ -123,31 +123,34 @@ uv sync
 uv run codesteer-reforge --help
 ```
 
-### Instalar as Skills e Juízes na sua IDE
+### Instalar as Skills e Juízes na sua IDE / Harness
 
-O diretório canônico [`.reforge/`](.reforge/) contém as **12 skills** (`.reforge/skills/`) e os **2 juízes read-only** (`.reforge/agents/`). Distribua-os via symlinks idempotentes para as IDEs suportadas:
+O diretório canônico [`.reforge/`](.reforge/) contém as **12 skills** (`.reforge/skills/`) e os **2 juízes read-only** (`.reforge/agents/`). Distribua-os de forma idempotente para as IDEs e harnesses suportados:
 
 ```bash
 # Simular sem alterar nada (dry-run)
 codesteer-reforge install --ide all --dry-run
 
-# Instalar globalmente para todas as IDEs suportadas
+# Instalar globalmente para todas as IDEs/harnesses suportados
 codesteer-reforge install --ide all --scope global
 
-# Ou instalar apenas em IDEs específicas no projeto atual
-codesteer-reforge install --ide cursor,claude,antigravity --scope project --target /caminho/do/projeto
+# Ou instalar apenas em alvos específicos no projeto atual
+codesteer-reforge install --ide cursor,claude,codex,antigravity --scope project --target /caminho/do/projeto
 
-# Remover apenas os symlinks gerenciados pelo Reforge (preserva arquivos reais do usuário)
+# Remover apenas os symlinks e arquivos TOML gerenciados pelo Reforge (preserva arquivos reais do usuário)
 codesteer-reforge install --ide all --scope global --uninstall
 ```
 
-| IDE (`--ide`) | Destino no escopo `project` | Destino no escopo `global` |
+| IDE / Harness (`--ide`) | Destino no escopo `project` | Destino no escopo `global` |
 | --- | --- | --- |
 | `cursor` | `.cursor/skills/` e `.cursor/agents/` | `~/.cursor/skills/` e `~/.cursor/agents/` |
 | `claude` | `.claude/skills/` e `.claude/agents/` | `~/.claude/skills/` e `~/.claude/agents/` |
 | `antigravity` | `.agent/skills/` e `.agent/agents/` | `~/.gemini/antigravity/skills/` e `~/.gemini/antigravity/agents/` |
 | `copilot` | `.github/skills/` e `.github/agents/` | `~/.copilot/skills/` e `~/.copilot/agents/` |
 | `kiro` | `.kiro/skills/` e `.kiro/agents/` | `~/.kiro/skills/` e `~/.kiro/agents/` |
+| `codex` | `.agents/skills/` *(symlinks)* e `.codex/agents/*.toml` *(gerados)* | `~/.agents/skills/` *(symlinks)* e `~/.codex/agents/*.toml` *(gerados)* |
+
+> **Nota sobre Codex:** as 12 skills seguem o padrão aberto *Agent Skills* em `.agents/skills/` (ou `~/.agents/skills/`), e os 2 juízes *read-only* são gerados automaticamente como *custom subagents* TOML válidos (`name`, `description`, `developer_instructions`) em `.codex/agents/*.toml` (ou `~/.codex/agents/*.toml`), com proteção de arquivos do usuário e remoção segura via `--uninstall`.
 
 ---
 
@@ -280,7 +283,7 @@ Todos os comandos de inspeção e validação suportam `--json` para automação
 | `codesteer-reforge gate` | Sim | Registra aprovação ou rejeição humana nos Gates 1, 2 e 3 validando pré-condições físicas em `state.json` |
 | `codesteer-reforge advance` | Sim | Avança a máquina de estados física (`init → discovery → reimagine → verification → handoff → completed`) bloqueando transições inválidas |
 | `codesteer-reforge export-squad` | Sim | Materializa uma *Thin Slice* aprovada na estrutura `.memory-bank/` do **CodeSteer Squad AI** (com merge idempotente por módulo em `constitution.md` e ADRs isolados) |
-| `codesteer-reforge install` | — | Instala ou remove symlinks de `.reforge/skills/` e `.reforge/agents/` nas 5 IDEs suportadas |
+| `codesteer-reforge install` | — | Instala ou remove skills e subagentes de `.reforge/` nas 6 IDEs/harnesses suportados (symlinks + TOML no Codex) |
 | `codesteer-reforge eval` | — | Executa a suíte de calibração determinística (`evals/cases/*`) verificando bloqueio de 100% dos defeitos plantados e zero falsos positivos |
 
 ---

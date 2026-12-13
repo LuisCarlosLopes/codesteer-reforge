@@ -17,7 +17,7 @@ O **CodeSteer Reforge** é um framework de engenharia reversa, reimaginação de
 
 - **Ambiente alvo:** macOS e Linux, **Python 3.11+**, gerenciado com **`uv`**.
 - **Dependências principais planejadas:** `typer`, `pyyaml`, `jsonschema`, `pytest`.
-- **Estrutura de distribuição multi-IDE:** seguindo o padrão do ecossistema, as skills e subagentes canônicos são mantidos em `.reforge/` e distribuídos via symlinks por CLI (`codesteer-reforge install`) para Cursor, Claude Code, Antigravity, GitHub Copilot e Kiro.
+- **Estrutura de distribuição multi-IDE:** seguindo o padrão do ecossistema, as skills e subagentes canônicos são mantidos em `.reforge/` e distribuídos pela CLI (`codesteer-reforge install`) para Cursor, Claude Code, Antigravity, GitHub Copilot, Kiro e Codex (symlinks para skills + subagentes TOML no Codex).
 - **Idioma obrigatório:**
   - Código-fonte, nomes de arquivos de código, classes, funções, variáveis, chaves YAML/JSON e nomes de testes: **Inglês**.
   - Comentários no código, docstrings explicativas (quando aplicável), documentação Markdown, ADRs, planos, relatórios e `description` de JSON Schemas: **Português**.
