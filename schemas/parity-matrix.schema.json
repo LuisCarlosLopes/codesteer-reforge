@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://codesteer.dev/schemas/reforge/parity-matrix.schema.json",
+  "title": "ParityMatrix",
+  "description": "Matriz de cobertura do Oraculo de Paridade de Resultado e Invariantes.",
+  "type": "object",
+  "required": ["version", "coverage"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Versao do schema da matriz de paridade."
+    },
+    "coverage": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Mapeamento fechado entre regras ativas e cenarios de teste executaveis.",
+      "items": {
+        "type": "object",
+        "required": ["rule_id", "verdict", "oracle_type", "feature_file", "scenarios"],
+        "additionalProperties": false,
+        "properties": {
+          "rule_id": {
+            "type": "string",
+            "pattern": "^(BR|SH)-[0-9]{3,}$",
+            "description": "ID da regra ou item de Shadow IT coberto."
+          },
+          "verdict": {
+            "type": "string",
+            "enum": ["PRESERVE", "EVOLVE", "AUTOMATE", "ABSORB_SHADOW"],
+            "description": "Veredito da regra (itens RETIRE nao entram como testes de paridade)."
+          },
+          "oracle_type": {
+            "type": "string",
+            "enum": [
+              "domain_characterization_and_invariant",
+              "outcome_parity_with_divergence",
+              "domain_calculation_parity",
+              "automation_execution_check",
+              "state_machine_property"
+            ],
+            "description": "Tipo de oraculo aplicado para provar equivalencia ou melhoria aprovada."
+          },
+          "intended_divergence_id": {
+            "type": "string",
+            "pattern": "^DIV-[0-9]{3,}$",
+            "description": "Referencia a divergencia intencional quando aplicavel."
+          },
+          "feature_file": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Caminho relativo do arquivo Gherkin ou suite de teste correspondente."
+          },
+          "scenarios": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string" },
+            "description": "Nomes dos cenarios ou propriedades que cobrem esta regra."
+          }
+        },
+        "if": {
+          "properties": {
+            "verdict": { "enum": ["EVOLVE", "AUTOMATE", "ABSORB_SHADOW"] }
+          },
+          "required": ["verdict"]
+        },
+        "then": {
+          "required": ["intended_divergence_id"]
+        }
+      }
+    }
+  }
+}

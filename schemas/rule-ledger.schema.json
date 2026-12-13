@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://codesteer.dev/schemas/reforge/rule-ledger.schema.json",
+  "title": "RuleLedger",
+  "description": "Registro canonico de regras de negocio, invariantes e itens de Shadow IT extraidos do sistema legado.",
+  "type": "object",
+  "required": ["version", "project", "rules"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Versao do schema do livro-razao de regras."
+    },
+    "project": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Identificador do projeto legado analisado."
+    },
+    "rules": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Lista de regras extraidas do codigo, DDL estatico, screenshots ou entrevistas.",
+      "items": {
+        "type": "object",
+        "required": ["id", "domain", "title", "statement", "confidence", "ui_impact", "origin"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^(BR|SH)-[0-9]{3,}$",
+            "description": "Identificador unico da regra (BR-NNN) ou item de Shadow IT (SH-NNN)."
+          },
+          "domain": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Dominio ou contexto de negocio ao qual a regra pertence."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 3,
+            "description": "Titulo curto e claro da regra extraida."
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 5,
+            "description": "Descricao objetiva da regra ou comportamento observado."
+          },
+          "confidence": {
+            "type": "string",
+            "enum": ["CONFIRMED", "INFERRED", "GAP"],
+            "description": "Nivel de confianca: CONFIRMED (verde), INFERRED (amarelo) ou GAP (vermelho)."
+          },
+          "ui_impact": {
+            "type": "boolean",
+            "description": "Indica se a regra possui reflexo ou ponto de controle na interface do usuario."
+          },
+          "origin": {
+            "type": "object",
+            "required": ["source", "location"],
+            "additionalProperties": false,
+            "description": "Rastreabilidade exata da origem da regra no legado.",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": ["code", "sql_static", "screenshot", "shadow_it", "interview"],
+                "description": "Fonte local de onde a regra foi extraida."
+              },
+              "location": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Caminho relativo com linha (ex.: arquivo:linha) ou identificador da entrevista/screenshot."
+              },
+              "legacy_screens": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "IDs das telas legadas (SCR-NNN) associadas a esta regra."
+              }
+            }
+          },
+          "invariants": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Expressao formal ou declarativa dos invariantes que nao podem ser violados."
+          }
+        }
+      }
+    }
+  }
+}

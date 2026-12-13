@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://codesteer.dev/schemas/reforge/rule-decisions.schema.json",
+  "title": "RuleDecisions",
+  "description": "Decisoes de curadoria sobre cada regra e item de Shadow IT usando os 5 vereditos do CodeSteer Reforge.",
+  "type": "object",
+  "required": ["version", "decisions"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Versao do schema de decisoes de curadoria."
+    },
+    "decisions": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Lista de decisoes mapeadas 1:1 com os IDs de rule-ledger.yaml.",
+      "items": {
+        "type": "object",
+        "required": ["rule_id", "verdict", "rationale", "approved_by"],
+        "additionalProperties": false,
+        "properties": {
+          "rule_id": {
+            "type": "string",
+            "pattern": "^(BR|SH)-[0-9]{3,}$",
+            "description": "ID da regra ou item de Shadow IT em rule-ledger.yaml."
+          },
+          "verdict": {
+            "type": "string",
+            "enum": ["PRESERVE", "EVOLVE", "AUTOMATE", "ABSORB_SHADOW", "RETIRE"],
+            "description": "Veredito de modernizacao atribuido na curadoria."
+          },
+          "rationale": {
+            "type": "string",
+            "minLength": 5,
+            "description": "Justificativa explicita da decisao tomada."
+          },
+          "intended_divergence_id": {
+            "type": "string",
+            "pattern": "^DIV-[0-9]{3,}$",
+            "description": "ID no intended-divergence-log.md (obrigatorio para EVOLVE, AUTOMATE e ABSORB_SHADOW)."
+          },
+          "approved_by": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Registro do gate humano ou responsavel que aprovou a decisao."
+          }
+        },
+        "if": {
+          "properties": {
+            "verdict": { "enum": ["EVOLVE", "AUTOMATE", "ABSORB_SHADOW"] }
+          },
+          "required": ["verdict"]
+        },
+        "then": {
+          "required": ["intended_divergence_id"]
+        }
+      }
+    }
+  }
+}

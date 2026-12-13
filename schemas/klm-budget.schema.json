@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://codesteer.dev/schemas/reforge/klm-budget.schema.json",
+  "title": "KlmBudget",
+  "description": "Orcamento ergonomico KLM-GOMS comparando fluxo legado vs. workspace consolidado.",
+  "type": "object",
+  "required": ["version", "workspace_id", "operator_profile", "tasks"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Versao do schema de orcamento KLM-GOMS."
+    },
+    "workspace_id": {
+      "type": "string",
+      "pattern": "^WS-[0-9]{3,}$",
+      "description": "ID do workspace avaliado."
+    },
+    "operator_profile": {
+      "type": "object",
+      "required": ["keystroke_sec", "point_sec", "homing_sec", "mental_prep_sec"],
+      "additionalProperties": false,
+      "description": "Tempos base por operador KLM em segundos.",
+      "properties": {
+        "keystroke_sec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Tempo medio de pressionamento de tecla (K) em segundos."
+        },
+        "point_sec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Tempo medio para apontar o mouse (P) em segundos."
+        },
+        "homing_sec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Tempo medio de troca entre teclado e mouse (H) em segundos."
+        },
+        "mental_prep_sec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Tempo medio de preparo mental ou busca visual (M) em segundos."
+        }
+      }
+    },
+    "tasks": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Lista de tarefas operacionais comparadas antes e depois.",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "legacy_flow", "target_flow"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^TASK-[0-9]{3,}$",
+            "description": "Identificador da tarefa operacional medida."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 3,
+            "description": "Descricao curta da tarefa realizada pelo operador."
+          },
+          "legacy_flow": { "$ref": "#/$defs/flow_metrics" },
+          "target_flow": { "$ref": "#/$defs/flow_metrics" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "flow_metrics": {
+      "type": "object",
+      "required": ["screen_switches", "operators"],
+      "additionalProperties": false,
+      "description": "Metricas de interacao de um fluxo para calculo deterministico em klm_calc.py.",
+      "properties": {
+        "screen_switches": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Quantidade de trocas de tela ou abertura de modais bloqueantes."
+        },
+        "operators": {
+          "type": "object",
+          "required": ["M", "P", "H", "K", "W_sec"],
+          "additionalProperties": false,
+          "properties": {
+            "M": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Quantidade de preparos mentais / buscas visuais."
+            },
+            "P": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Quantidade de apontamentos com mouse."
+            },
+            "H": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Quantidade de trocas teclado-mouse."
+            },
+            "K": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Quantidade de teclas ou cliques."
+            },
+            "W_sec": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Tempo acumulado de espera do sistema em segundos."
+            }
+          }
+        }
+      }
+    }
+  }
+}
