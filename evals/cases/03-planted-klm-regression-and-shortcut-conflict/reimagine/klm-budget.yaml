@@ -1,0 +1,27 @@
+version: 1
+workspace_id: WS-001
+operator_profile:
+  keystroke_sec: 0.22
+  point_sec: 1.10
+  homing_sec: 0.40
+  mental_prep_sec: 1.35
+tasks:
+  # DEFEITO PLANTADO (DEF-003A): target_flow (61.90s, 8 trocas, H=14, P=26) dobra o tempo legado (29.78s)!
+  - id: TASK-001
+    name: "Conferir risco, margem e aprovar 1 pedido via cards de mouse"
+    legacy_flow:
+      screen_switches: 6
+      operators:
+        M: 6
+        P: 11
+        H: 5
+        K: 14
+        W_sec: 4.5
+    target_flow:
+      screen_switches: 8
+      operators:
+        M: 12
+        P: 26
+        H: 14
+        K: 25
+        W_sec: 6.0

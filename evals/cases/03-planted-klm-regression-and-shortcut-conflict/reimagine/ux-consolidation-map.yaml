@@ -1,0 +1,27 @@
+version: 1
+workspaces:
+  - id: WS-001
+    name: "Galeria de Cards de Pedidos com Menus de Mouse"
+    primary_object: "Order"
+    replaces_legacy_screens: ["SCR-001", "SCR-002", "SCR-003", "SCR-004", "SCR-005", "SCR-006"]
+    absorbs_shadow_it: ["SH-001"]
+    # DEFEITO PLANTADO (DEF-003A/B/C): layout de cards dependente de mouse, sem modo compact e sem mitigacao de conflitos!
+    layout_pattern: "consumer-cards-carousel-with-nested-modals"
+    density_modes: ["comfortable"]
+    keyboard_shortcuts:
+      - key: "F2"
+        action: "open_discount_modal"
+        browser_conflict_mitigation: "nenhuma"
+      - key: "Ctrl+F"
+        action: "search_cards"
+        browser_conflict_mitigation: "nenhuma"
+    rule_allocation:
+      - rule_id: BR-001
+        target_surface: "WS-001.CardMenu.ApproveModal"
+        state_guard: "Exige role MANAGER se total > available_credit"
+      - rule_id: BR-002
+        target_surface: "WS-001.CardMenu.OverdueModal"
+        state_guard: "Bloqueia comando Aprovar sem justificativa financeira quando max_overdue_days > 15"
+      - rule_id: SH-001
+        target_surface: "WS-001.CardFooter.MarginTab"
+        state_guard: "Calculo read-only ao abrir a aba de margem do card"

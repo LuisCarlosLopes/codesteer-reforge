@@ -1,0 +1,151 @@
+---
+name: reforge-orchestrator
+description: Orquestra a maquina de estados fisica do CodeSteer Reforge nas 4 fases (Discovery As-Is, Re-imagination To-Be, Verification e Squad AI Handoff) e nos 3 Gates HITL obrigatorios, aplicando validacoes deterministicas via scripts Python e protocolo de higiene de contexto.
+---
+
+# `reforge-orchestrator` — Orquestrador das 4 Fases e 3 Gates HITL
+
+## Objetivo
+
+Conduzir o pipeline completo do **CodeSteer Reforge** de forma determinística e auditável, garantindo que:
+1. Cada fase só inicie quando as pré-condições físicas da fase anterior forem provadas em `.reforge/state.json` (`scripts/trace.py`);
+2. Nenhuma transição viole o fechamento matemático de regras (`scripts/ledger_check.py`) nem o orçamento ergonômico (`scripts/klm_calc.py`);
+3. Os **3 Gates Humanos (HITL)** nunca sejam pulados nem autoaprovados pelo agente;
+4. O contexto da conversa permaneça limpo entre módulos pesados.
+
+---
+
+## Pré-condições e Entradas
+
+- Repositório legado previamente inicializado com `reforge-init` (presença de `.reforge/state.json` e `.reforge/trace.jsonl`).
+- Acesso às skills canônicas dos **10 agentes** e aos **2 juízes independentes read-only** em `_reforge/`.
+- Ferramentas da tríade de ecossistema:
+  - **CodeSteer Atlas MCP** (`atlas_status`, `atlas_brief`, `atlas_graph`, `atlas_search`, `atlas_context`, `atlas_expand`);
+  - **CodeSteer File Reader MCP** (leitura cirúrgica de especificações Markdown e tarefas);
+  - **CodeSteer Reforge CLI** (`codesteer-reforge` / `scripts/trace.py`, `scripts/ledger_check.py`, `scripts/klm_calc.py`, `scripts/adapter_runner.py`);
+  - Destino de handoff: **CodeSteer Squad AI** (`.memory-bank/`).
+
+---
+
+## Mapa Completo de Componentes Orquestrados
+
+| Fase | Agentes / Juízes | Validação Determinística Obrigatória | Gate HITL |
+| --- | --- | --- | --- |
+| **Camada 0 (Setup)** | `reforge-init` | `codesteer-reforge init`, `codesteer-reforge adapt --write-inventory` | — |
+| **Fase 1 — Discovery As-Is** | 1. `cartographer`<br>2. `rule-excavator`<br>3. `context-interviewer`<br>4. `flow-synthesizer` | `codesteer-reforge check --phase discovery` (`scripts/ledger_check.py`) | **Gate 1 HITL**: validar regras extraídas, resolver 🟡 `INFERRED` / 🔴 `GAP` e confirmar *Shadow IT* |
+| **Fase 2 — Re-imagination To-Be** | 5. `value-curator`<br>6. `ux-consolidator`<br>7. `interaction-designer`<br>8. `target-architect` | `codesteer-reforge klm` (`scripts/klm_calc.py`) + `codesteer-reforge check --phase reimagine` (`scripts/ledger_check.py`) | *(Prepara evidências para a Fase 3 e o Gate 2)* |
+| **Fase 3 — Verification & Outcome Parity** | **Juiz 1 (read-only):** `chesterton-sentinel`<br>**Juiz 2 (read-only):** `ux-ergonomics-judge`<br>9. `parity-architect` | `codesteer-reforge check --phase verification` (`scripts/ledger_check.py`, 5 invariantes 100% fechadas) | **Gate 2 HITL**: testar `.reforge/prototype/index.html`, aprovar auditoria `chesterton-sentinel` (`PASS`), `ux-ergonomics-judge` (`PASS`/`WARN`) e arquitetura alvo |
+| **Fase 4 — Squad AI Handoff** | 10. `slice-packager` | `codesteer-reforge check --phase all` + `codesteer-reforge export-squad --slice <NNN> --target <caminho>` | **Gate 3 HITL**: aprovar *Outcome Parity* após entrega de cada fatia pelo **CodeSteer Squad AI** |
+
+---
+
+## Saídas Exatas
+
+O orquestrador não substitui os artefatos de cada agente; ele mantém íntegros os arquivos de controle físico:
+- `.reforge/state.json` — estado atual da fase, artefatos verificados com hashes e status de aprovação de `gate_1`, `gate_2` e `gate_3`.
+- `.reforge/trace.jsonl` — log estruturado append-only de todas as transições, execuções de agentes, decisões de juízes e aprovações humanas.
+
+---
+
+## Protocolo Passo a Passo
+
+### Passo 1 — Inspecionar estado físico real (nunca confiar na memória do chat)
+
+Sempre comece qualquer turno executando:
+
+```bash
+codesteer-reforge status --repo .
+```
+
+Se `.reforge/state.json` não existir, interrompa e instrua o usuário a executar `reforge-init` primeiro.
+
+### Passo 2 — Conduzir a Fase 1 (*Discovery As-Is*) e pausar no Gate 1
+
+1. Execute em sequência estrita:
+   - **`cartographer`** → gera `.reforge/discovery/surface.json` e `.reforge/discovery/modules.md`;
+   - **`rule-excavator`** → gera `.reforge/discovery/rule-ledger.yaml` e `.reforge/discovery/state-machines.md`;
+   - **`context-interviewer`** → conduz entrevista (máx. 8 perguntas), cataloga screenshots opcionais, gera `.reforge/discovery/user-context.md`, `.reforge/discovery/shadow-it.yaml`, atualiza `legacy-screens.yaml` e registra `SH-NNN` em `rule-ledger.yaml`;
+   - **`flow-synthesizer`** → aplica Event Storming leve, gera `.reforge/discovery/decision-flows.md`, `.reforge/discovery/invariants.yaml` e o resumo de triagem do Gate 1.
+2. Execute a validação determinística obrigatória:
+   ```bash
+   codesteer-reforge check --phase discovery --repo .
+   ```
+   Se retornar código diferente de `0`, corrija os erros apontados por `scripts/ledger_check.py` antes de apresentar o Gate 1.
+3. **PARADA OBRIGATÓRIA — Gate 1 HITL:**
+   - Apresente ao usuário o resumo executivo com contagem de regras 🟢 `CONFIRMED`, lista explícita de todos os itens 🟡 `INFERRED` e 🔴 `GAP`, telas legadas candidatas à consolidação/aposentadoria e itens `SH-*` de *Shadow IT*.
+   - **Proibido avançar para a Fase 2** até que o usuário confirme explicitamente a aprovação do Gate 1.
+   - Após aprovação explícita do humano, registre o Gate 1 na máquina de estados via `scripts/trace.py` / CLI (ex.: `codesteer-reforge gate --gate 1 --decision approved --repo .` ou comando equivalente de registro de gate).
+
+### Passo 3 — Conduzir a Fase 2 (*Re-imagination To-Be*)
+
+Somente com `gate_1` aprovado em `.reforge/state.json`:
+1. Execute em sequência estrita:
+   - **`value-curator`** → gera `.reforge/reimagine/rule-decisions.yaml` e `.reforge/reimagine/intended-divergence-log.md`;
+   - **`ux-consolidator`** → aplica OOUX (ORCA) e gera `.reforge/reimagine/ux-consolidation-map.yaml` e `.reforge/reimagine/information-architecture.md`;
+   - **`interaction-designer`** → aplica Postura Soberana, gera `.reforge/reimagine/workspaces/<slug>.md`, `.reforge/reimagine/klm-budget.yaml` e `.reforge/prototype/index.html`;
+   - **`target-architect`** → gera `.reforge/reimagine/target-architecture.md`, `.reforge/reimagine/target-data-model.md` e `.reforge/reimagine/thin-slices.yaml`.
+2. Execute os validadores determinísticos:
+   ```bash
+   codesteer-reforge klm --file .reforge/reimagine/klm-budget.yaml
+   codesteer-reforge check --phase reimagine --repo .
+   ```
+   Qualquer falha em schema, alocação de regra `ui_impact: true`, `GAP` aberto ou ausência de `DIV-NNN` bloqueia a passagem para a Fase 3.
+
+### Passo 4 — Conduzir a Fase 3 (*Verification & Outcome Parity*) e pausar no Gate 2
+
+1. Invoque os **2 Juízes Independentes Read-Only** em contexto isolado (eles nunca editam as especificações que auditam):
+   - **`chesterton-sentinel`** → produz `.reforge/verification/chesterton-judgement.md` com veredito `PASS` ou `BLOCK`.
+   - **`ux-ergonomics-judge`** → produz `.reforge/verification/ux-judgement.md` com veredito `PASS`, `WARN` ou `BLOCK`.
+2. Se `chesterton-sentinel` ou `ux-ergonomics-judge` retornar **`BLOCK`**, retorne obrigatoriamente ao agente correspondente da Fase 2 (`value-curator`, `ux-consolidator`, `interaction-designer` ou `target-architect`), corrija os achados, revalide `ledger_check.py`/`klm_calc.py` e reexecute os juízes.
+3. Com os juízes liberados, execute o **`parity-architect`** para gerar `.reforge/verification/parity-matrix.yaml` e `.reforge/verification/parity-tests/*.feature`.
+4. Execute a validação fechada completa:
+   ```bash
+   codesteer-reforge check --phase verification --repo .
+   ```
+5. **PARADA OBRIGATÓRIA — Gate 2 HITL:**
+   - Instrua o usuário a abrir e testar o protótipo clicável `.reforge/prototype/index.html` no navegador, revisar `chesterton-judgement.md`, `ux-judgement.md`, o ganho calculado pelo `klm_calc.py` e `target-architecture.md` / `thin-slices.yaml`.
+   - **Proibido avançar para a Fase 4** sem aprovação explícita do humano no Gate 2 registrada em `.reforge/state.json`.
+
+### Passo 5 — Conduzir a Fase 4 (*Squad AI Handoff*) e fechar o Gate 3
+
+Somente com `gate_2` aprovado em `.reforge/state.json`:
+1. Execute o **`slice-packager`** para gerar os dossiês em `.reforge/handoff/slices/<NNN>-<slug>/`.
+2. Rode a validação final:
+   ```bash
+   codesteer-reforge check --phase all --repo .
+   ```
+3. Quando o usuário autorizar o diretório alvo, execute o export para o `.memory-bank/` do **CodeSteer Squad AI**:
+   ```bash
+   codesteer-reforge export-squad --slice <NNN>-<slug> --target <caminho-projeto-alvo>
+   ```
+4. **PARADA OBRIGATÓRIA — Gate 3 HITL (por fatia entregue):**
+   - Após o **CodeSteer Squad AI** implementar a fatia e entregar `quality.md` + testes `@outcome-parity` e `@invariant` verdes, apresente as evidências ao usuário e registre a aprovação do Gate 3 para a fatia em `.reforge/state.json` antes de exportar a próxima fatia.
+
+---
+
+## Protocolo de Higiene de Contexto (Anti-Saturação)
+
+Para evitar efeito *lost in the middle* e degradação de qualidade em sistemas médios ou grandes:
+1. **Ponto de pausa limpo:** ao concluir módulos pesados do `rule-excavator`, ao fechar o Gate 1, ao fechar a Fase 2 e antes de invocar os Juízes Read-Only (`chesterton-sentinel` e `ux-ergonomics-judge`), **sugira explicitamente ao usuário iniciar uma nova sessão/chat limpo** e retomar com `reforge-orchestrator`.
+2. **Retomada 100% determinística:** toda retomada lê `.reforge/state.json` (via `codesteer-reforge status --repo .`) e apenas os artefatos estritamente necessários da fase corrente (usando **CodeSteer File Reader MCP** para leitura cirúrgica de Markdown e **CodeSteer Atlas MCP** para código), nunca recarregando históricos longos de chat.
+3. **Isolamento dos Juízes:** `chesterton-sentinel` e `ux-ergonomics-judge` devem sempre rodar em subagente/sessão isolada, em modo estritamente *read-only* sobre as specs produzidas.
+
+---
+
+## Guardrails Anti-Alucinação e Invariantes
+
+1. **Nunca pular validadores determinísticos:** toda afirmação de "fase pronta" exige saída real (`exit code 0`) de `scripts/ledger_check.py` / `scripts/klm_calc.py` e atualização física via `scripts/trace.py`.
+2. **Nunca autoaprovar Gates HITL:** `gate_1`, `gate_2` e `gate_3` exigem resposta explícita do usuário humano.
+3. **Nunca duplicar o CodeSteer Squad AI:** o orquestrador para no handoff das *Thin Slices* em `.memory-bank/` e na conferência do Gate 3; nunca substitui `planner`, `implementer`, `code-reviewer` ou `verifier` do Squad AI.
+4. **Três fontes de verdade locais:** proibido solicitar profiling de banco em produção ou telemetria/APM ao vivo em qualquer fase.
+5. **Imutabilidade do código legado:** nenhuma fase pode modificar arquivos do projeto legado analisado.
+
+---
+
+## Critérios de Pronto (Definition of Done)
+
+- [ ] `.reforge/state.json` e `.reforge/trace.jsonl` refletem fielmente todas as fases executadas e os gates aprovados.
+- [ ] Todos os comandos determinísticos da fase atual (`codesteer-reforge status`, `check`, `klm`) foram executados com evidência real de saída `0`.
+- [ ] Nenhum Gate HITL foi ultrapassado sem aprovação explícita do humano.
+- [ ] Pausas de higiene de contexto foram oferecidas nos marcos pesados de transição.
+- [ ] Próximo agente ou ação humana claramente informado ao usuário ao final de cada turno.

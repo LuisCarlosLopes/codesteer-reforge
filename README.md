@@ -87,23 +87,34 @@ flowchart TB
 
 | Marco | Escopo | Estado |
 | --- | --- | --- |
-| **M0 — Fundação & Contratos** | Arquitetura, schemas JSON, `trace.py`, `ledger_check.py`, `klm_calc.py`, `adapters/base.py` + `default_atlas.py`, testes unitários | Documentado — pronto para iniciar |
-| **M1 — Discovery Híbrido (Fase 1)** | Skills `init`, `orchestrator` (Fase 1 + Gate 1), `cartographer`, `rule-excavator`, `context-interviewer`, `flow-synthesizer` | Planejado |
-| **M2 — Reimaginação Domínio & UX (Fase 2)** | Skills `value-curator`, `ux-consolidator`, `interaction-designer` (com protótipo HTML clicável) e `target-architect` | Planejado |
-| **M3 — Oráculo, Juízes & Handoff Squad AI (Fases 3–4)** | `chesterton-sentinel`, `ux-ergonomics-judge`, `parity-architect`, `slice-packager`, exportador para `.memory-bank/` e `evals/` | Planejado |
+| **M0 — Fundação & Contratos** | Arquitetura, schemas JSON, `trace.py`, `ledger_check.py`, `klm_calc.py`, `adapters/base.py` + `default_atlas.py`, testes unitários | **Concluído (MVP)** |
+| **M1 — Discovery Híbrido (Fase 1)** | Instalador multi-IDE, `init`, `reforge-orchestrator`, `cartographer`, `rule-excavator`, `context-interviewer`, `flow-synthesizer` | **Concluído (MVP)** |
+| **M2 — Reimaginação Domínio & UX (Fase 2)** | `value-curator`, `ux-consolidator`, `interaction-designer` (com protótipo HTML clicável autocontido) e `target-architect` | **Concluído (MVP)** |
+| **M3 — Oráculo, Juízes & Handoff Squad AI (Fases 3–4)** | `chesterton-sentinel`, `ux-ergonomics-judge`, `parity-architect`, `slice-packager`, `export-squad` para `.memory-bank/`, exemplo completo e `evals/` | **Concluído (MVP)** |
 | **M4 — Adapters Retrocompatíveis** | `adapters/vb6/` (`.frm`, `.bas`, `.vbp`, `CP1252`) e `adapters/delphi/` (`.pas`, `.dfm` binário→texto, `.dpr`) | Planejado |
 
 ---
 
-## Como Iniciar o Desenvolvimento com o CodeSteer Squad AI
-
-Este repositório já está estruturado com `.memory-bank/constitution.md` e `AGENTS.md` para iniciar o **M0** imediatamente via `codesteer-squad`:
+## Como Usar o MVP Localmente (macOS / Linux)
 
 ```bash
-# 1. Indexar o repositório localmente no macOS com CodeSteer Atlas (quando houver código em M0)
-atlas-index --workspace .
+# 1. Instalar dependências e CLI com uv
+uv sync
 
-# 2. No loop do CodeSteer Squad AI, acionar a esteira a partir do roadmap:
-# $squad-codesteer
-# Implementar o Marco M0 conforme docs/roadmap-implementacao.md e .memory-bank/constitution.md
+# 2. Validar a suíte completa de testes automatizados (unitários, integração e piloto E2E)
+uv run pytest
+
+# 3. Validar o exemplo ponta-a-ponta (fechamento 100% + orçamento KLM-GOMS + calibração evals/)
+uv run codesteer-reforge check examples/order-release-reforge
+uv run codesteer-reforge klm examples/order-release-reforge --fail-on-regression --min-reduction 30
+uv run codesteer-reforge eval
+
+# 4. Instalar skills e juízes canônicos (_reforge/) via symlinks nas IDEs suportadas
+uv run codesteer-reforge install --ide all --dry-run
+
+# 5. Inicializar em um projeto legado alvo (100% read-only sobre o código legado)
+uv run codesteer-reforge init --repo /caminho/do/legado --write-inventory
+
+# 6. Exportar uma Thin Slice aprovada para o .memory-bank/ do CodeSteer Squad AI
+uv run codesteer-reforge export-squad --slice 001-order-release --repo examples/order-release-reforge --target /caminho/do/novo-sistema
 ```

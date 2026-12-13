@@ -1,0 +1,41 @@
+version: 1
+slice_id: "001-order-release"
+workspace_id: "WS-001"
+active_rules:
+  - rule_id: BR-001
+    verdict: PRESERVE
+    domain: credit_control
+    title: "Exigir alcada gerencial acima do limite disponivel"
+    origin: "src/orders/approval.ts:48-73"
+    target_surface: "WS-001.RiskPanel + ApproveCommand"
+    state_guard: "Botao/Atalho Ctrl+Enter exige role MANAGER se total > available_credit"
+    domain_error_code: "ERR_MANAGER_APPROVAL_REQUIRED"
+    invariant: "order.status == 'APPROVED' => (order.total <= customer.available_credit OR order.approved_by_role == 'MANAGER')"
+
+  - rule_id: BR-002
+    verdict: EVOLVE
+    intended_divergence_id: DIV-001
+    domain: credit_control
+    title: "Bloquear aprovacao automatica com titulo vencido ha mais de 15 dias"
+    origin: "db/procedures/sp_check_overdue.sql:12-39"
+    target_surface: "WS-001.OverdueBadge + RiskPanel"
+    state_guard: "Bloqueia comando Aprovar sem justificativa financeira quando max_overdue_days > 15"
+    domain_error_code: "ERR_FINANCIAL_OVERRIDE_REQUIRED"
+    invariant: "customer.max_overdue_days > 15 => order.requires_financial_override == true"
+
+  - rule_id: SH-001
+    verdict: ABSORB_SHADOW
+    intended_divergence_id: DIV-002
+    domain: pricing_margin
+    title: "Planilha paralela de margem liquida por pedido"
+    origin: "interview:operacao-comercial"
+    target_surface: "WS-001.MarginBreakdownColumn"
+    state_guard: "Calculo read-only em tempo real a partir dos custos, frete e comissao da linha"
+    domain_error_code: null
+    invariant: "order.net_margin_pct == ((order.net_total - order.cost_total - order.freight - order.commission) / order.net_total) * 100"
+
+retired_rules:
+  - rule_id: BR-003
+    verdict: RETIRE
+    rationale: "Popups redundantes criados por limitacao antiga; substituidos por atalho explicito com resumo inline."
+    approved_by: "human_gate_1"

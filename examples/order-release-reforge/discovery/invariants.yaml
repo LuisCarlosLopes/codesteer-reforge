@@ -1,0 +1,31 @@
+version: 1
+project: legacy-b2b-erp
+invariants:
+  - id: INV-001
+    rule_id: BR-001
+    scope: domain_and_ui
+    expression: "order.status == 'APPROVED' => (order.total <= customer.available_credit OR order.approved_by_role == 'MANAGER')"
+    description: "Nenhum pedido acima do limite disponivel pode transitar para APPROVED sem papel MANAGER."
+    forbidden_transitions:
+      - from: "PENDING_RELEASE"
+        to: "APPROVED"
+        condition: "order.total > customer.available_credit AND actor.role != 'MANAGER'"
+        error_code: "ERR_MANAGER_APPROVAL_REQUIRED"
+
+  - id: INV-002
+    rule_id: BR-002
+    scope: domain_and_ui
+    expression: "customer.max_overdue_days > 15 => (order.status != 'APPROVED' OR (order.requires_financial_override == true AND len(order.financial_override_reason.trim()) >= 10))"
+    description: "Clientes com titulo vencido ha mais de 15 dias exigem justificativa financeira obrigatoria registrada antes da aprovacao."
+    forbidden_transitions:
+      - from: "PENDING_RELEASE"
+        to: "APPROVED"
+        condition: "customer.max_overdue_days > 15 AND len(order.financial_override_reason.trim()) < 10"
+        error_code: "ERR_FINANCIAL_OVERRIDE_REQUIRED"
+
+  - id: INV-003
+    rule_id: SH-001
+    scope: domain_calculation
+    expression: "order.net_total > 0 => order.net_margin_pct == round(((order.net_total - order.cost_total - order.freight - order.commission) / order.net_total) * 100, 2)"
+    description: "A margem liquida exibida no workspace e persistida no snapshot de aprovacao deve corresponder exatamente a formula historica da planilha comercial."
+    forbidden_transitions: []

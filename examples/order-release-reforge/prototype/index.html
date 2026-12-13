@@ -1,0 +1,1785 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WS-001 — Workspace de Liberação de Pedidos | CodeSteer Reforge</title>
+  <style>
+    :root {
+      --bg-app: #f4f6f8;
+      --bg-surface: #ffffff;
+      --bg-subtle: #f8fafc;
+      --bg-hover: #eff6ff;
+      --bg-selected: #dbeafe;
+      --border: #d8e0ea;
+      --border-strong: #94a3b8;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --accent: #1d4ed8;
+      --accent-hover: #1e40af;
+      --ok-bg: #dcfce7;
+      --ok-text: #166534;
+      --ok-border: #86efac;
+      --warn-bg: #fef3c7;
+      --warn-text: #92400e;
+      --warn-border: #fcd34d;
+      --danger-bg: #fee2e2;
+      --danger-text: #991b1b;
+      --danger-border: #fca5a5;
+      --info-bg: #e0f2fe;
+      --info-text: #075985;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+      --shadow-lg: 0 16px 40px rgba(15, 23, 42, 0.18);
+      --row-pad-y: 6px;
+      --row-pad-x: 10px;
+      --font-size-base: 13px;
+      --panel-gap: 10px;
+      --card-pad: 12px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    body[data-density="comfortable"] {
+      --row-pad-y: 11px;
+      --row-pad-x: 14px;
+      --font-size-base: 14px;
+      --panel-gap: 16px;
+      --card-pad: 16px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: var(--font-sans);
+      font-size: var(--font-size-base);
+      color: var(--text-primary);
+      background: var(--bg-app);
+      overflow: hidden;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+
+    /* Top Operational Bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 14px;
+      background: #0f172a;
+      color: #f8fafc;
+      border-bottom: 1px solid #1e293b;
+      flex-shrink: 0;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .ws-code {
+      background: #1d4ed8;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 11px;
+      padding: 3px 7px;
+      border-radius: 4px;
+      letter-spacing: 0.04em;
+    }
+
+    .ws-title {
+      font-weight: 600;
+      font-size: 14px;
+      white-space: nowrap;
+    }
+
+    .ws-meta {
+      font-size: 11px;
+      color: #94a3b8;
+      white-space: nowrap;
+      border-left: 1px solid #334155;
+      padding-left: 10px;
+    }
+
+    .topbar-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .search-box {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .search-box input {
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      border-radius: 5px;
+      padding: 5px 54px 5px 9px;
+      font-size: 12px;
+      width: 210px;
+      outline: none;
+    }
+
+    .search-box input:focus {
+      border-color: #60a5fa;
+      box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.25);
+    }
+
+    .search-box .kbd-hint {
+      position: absolute;
+      right: 6px;
+      pointer-events: none;
+    }
+
+    .segmented {
+      display: inline-flex;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 5px;
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .segmented button {
+      background: transparent;
+      color: #cbd5e1;
+      border: none;
+      border-radius: 3px;
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .segmented button[aria-pressed="true"] {
+      background: #3b82f6;
+      color: #ffffff;
+    }
+
+    .role-badge-manager[aria-pressed="true"] {
+      background: #059669 !important;
+    }
+
+    .top-btn {
+      background: #1e293b;
+      color: #e2e8f0;
+      border: 1px solid #334155;
+      border-radius: 5px;
+      padding: 5px 9px;
+      font-size: 12px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .top-btn:hover {
+      background: #334155;
+    }
+
+    kbd {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      line-height: 1;
+      padding: 3px 5px;
+      border-radius: 3px;
+      background: #334155;
+      color: #e2e8f0;
+      border: 1px solid #475569;
+    }
+
+    .kbd-light {
+      background: #f1f5f9;
+      color: #334155;
+      border: 1px solid #cbd5e1;
+    }
+
+    /* Main Master-Detail Split */
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(430px, 47%) 1fr;
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    /* Master Pane */
+    .master-pane {
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-surface);
+      border-right: 1px solid var(--border);
+      min-height: 0;
+    }
+
+    .pane-subheader {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 12px;
+      background: var(--bg-subtle);
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .grid-wrap {
+      flex: 1;
+      overflow: auto;
+    }
+
+    table.order-grid {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+
+    table.order-grid thead th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: #f1f5f9;
+      color: #334155;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      text-align: left;
+      padding: 7px var(--row-pad-x);
+      border-bottom: 1px solid var(--border-strong);
+      white-space: nowrap;
+    }
+
+    table.order-grid thead th.num,
+    table.order-grid tbody td.num {
+      text-align: right;
+    }
+
+    table.order-grid tbody tr {
+      border-bottom: 1px solid #e2e8f0;
+      cursor: pointer;
+      outline: none;
+    }
+
+    table.order-grid tbody tr:hover {
+      background: var(--bg-hover);
+    }
+
+    table.order-grid tbody tr.selected {
+      background: var(--bg-selected);
+    }
+
+    table.order-grid tbody tr:focus {
+      box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px var(--accent);
+    }
+
+    table.order-grid tbody td {
+      padding: var(--row-pad-y) var(--row-pad-x);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      vertical-align: middle;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 6px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid transparent;
+    }
+
+    .pill-ok { background: var(--ok-bg); color: var(--ok-text); border-color: var(--ok-border); }
+    .pill-warn { background: var(--warn-bg); color: var(--warn-text); border-color: var(--warn-border); }
+    .pill-danger { background: var(--danger-bg); color: var(--danger-text); border-color: var(--danger-border); }
+    .pill-info { background: var(--info-bg); color: var(--info-text); border-color: #7dd3fc; }
+
+    /* Detail Pane */
+    .detail-pane {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: auto;
+      padding: var(--panel-gap);
+      gap: var(--panel-gap);
+    }
+
+    .detail-header {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: var(--card-pad);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .detail-title-group h1 {
+      margin: 0 0 3px 0;
+      font-size: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .detail-sub {
+      color: var(--text-secondary);
+      font-size: 12px;
+    }
+
+    .action-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .btn {
+      border-radius: 5px;
+      font-weight: 600;
+      font-size: 12px;
+      padding: 7px 12px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid transparent;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    .btn-primary:disabled {
+      background: #94a3b8;
+      cursor: not-allowed;
+      opacity: 0.78;
+    }
+
+    .btn-secondary {
+      background: #ffffff;
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+    }
+
+    .btn-secondary:hover {
+      background: var(--bg-subtle);
+    }
+
+    .panels-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: var(--panel-gap);
+    }
+
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: var(--card-pad);
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .card-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 700;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-secondary);
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 6px;
+    }
+
+    .metric-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .metric-label {
+      color: var(--text-secondary);
+    }
+
+    .metric-value {
+      font-weight: 700;
+    }
+
+    .credit-bar-track {
+      height: 8px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .credit-bar-fill {
+      height: 100%;
+      transition: width 0.15s ease;
+    }
+
+    .guard-box {
+      padding: 8px 10px;
+      border-radius: 5px;
+      font-size: 12px;
+      border: 1px solid;
+      line-height: 1.4;
+    }
+
+    .guard-box.ok { background: var(--ok-bg); color: var(--ok-text); border-color: var(--ok-border); }
+    .guard-box.warn { background: var(--warn-bg); color: var(--warn-text); border-color: var(--warn-border); }
+    .guard-box.danger { background: var(--danger-bg); color: var(--danger-text); border-color: var(--danger-border); }
+
+    .override-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .override-group label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--danger-text);
+    }
+
+    .override-group textarea {
+      width: 100%;
+      min-height: 54px;
+      resize: vertical;
+      border: 1px solid var(--border-strong);
+      border-radius: 4px;
+      padding: 6px 8px;
+      font-family: var(--font-sans);
+      font-size: 12px;
+    }
+
+    .override-group textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.18);
+    }
+
+    .margin-hero {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 8px 10px;
+    }
+
+    .margin-hero .big-pct {
+      font-size: 22px;
+      font-weight: 800;
+    }
+
+    .formula-note {
+      font-size: 11px;
+      color: var(--text-muted);
+      background: #f8fafc;
+      padding: 5px 8px;
+      border-radius: 4px;
+      border: 1px dashed var(--border);
+    }
+
+    .discount-inline-box {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .discount-input {
+      width: 74px;
+      padding: 3px 6px;
+      border: 2px solid var(--accent);
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-weight: 700;
+      font-size: 13px;
+      text-align: right;
+    }
+
+    table.items-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    table.items-table th {
+      text-align: left;
+      font-size: 11px;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--border-strong);
+      background: var(--bg-subtle);
+    }
+
+    table.items-table td {
+      padding: var(--row-pad-y) 8px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+
+    table.items-table th.num, table.items-table td.num {
+      text-align: right;
+    }
+
+    /* Status Footer */
+    .statusbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 5px 14px;
+      background: #f1f5f9;
+      border-top: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--text-secondary);
+      flex-shrink: 0;
+    }
+
+    .status-shortcuts {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    /* Slide-Over Drawer (BR-002 / DIV-001) */
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      z-index: 40;
+      display: none;
+    }
+
+    .backdrop.open {
+      display: block;
+    }
+
+    .drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      width: min(460px, 92vw);
+      height: 100vh;
+      background: var(--bg-surface);
+      box-shadow: var(--shadow-lg);
+      z-index: 50;
+      transform: translateX(100%);
+      transition: transform 0.18s ease-out;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .drawer.open {
+      transform: translateX(0);
+    }
+
+    .drawer-header {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--bg-subtle);
+    }
+
+    .drawer-body {
+      padding: 16px;
+      overflow: auto;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* Modals (Command Palette & Shortcut Cheatsheet) */
+    .modal {
+      position: fixed;
+      top: 14vh;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(540px, 92vw);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      box-shadow: var(--shadow-lg);
+      z-index: 60;
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .modal.open {
+      display: flex;
+    }
+
+    .palette-input {
+      width: 100%;
+      border: none;
+      border-bottom: 1px solid var(--border);
+      padding: 12px 14px;
+      font-size: 14px;
+      outline: none;
+    }
+
+    .palette-list {
+      list-style: none;
+      margin: 0;
+      padding: 6px;
+      max-height: 300px;
+      overflow: auto;
+    }
+
+    .palette-list li {
+      padding: 8px 10px;
+      border-radius: 5px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+    }
+
+    .palette-list li.active,
+    .palette-list li:hover {
+      background: var(--bg-selected);
+    }
+
+    .cheatsheet-body {
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .cheatsheet-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    .cheatsheet-table th, .cheatsheet-table td {
+      text-align: left;
+      padding: 6px 8px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 38px;
+      right: 16px;
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 10px 14px;
+      border-radius: 6px;
+      box-shadow: var(--shadow-lg);
+      font-size: 12px;
+      z-index: 80;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.16s ease;
+      max-width: 420px;
+      border-left: 4px solid #3b82f6;
+    }
+
+    .toast.show { opacity: 1; }
+    .toast.ok { border-left-color: #22c55e; }
+    .toast.danger { border-left-color: #ef4444; }
+    .toast.warn { border-left-color: #f59e0b; }
+
+    @media (max-width: 1024px) {
+      .workspace {
+        grid-template-columns: 1fr;
+        grid-template-rows: 42% 58%;
+      }
+      .panels-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body data-density="compact">
+  <div class="app-shell">
+    <!-- Top Operational Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="ws-code">WS-001</span>
+        <span class="ws-title">Workspace de Liberação de Pedidos</span>
+        <span class="ws-meta">6 telas + Excel SH-001 → 1 Workspace | KLM: 29.78s → 5.42s (-81.8%)</span>
+      </div>
+      <div class="topbar-controls">
+        <div class="search-box">
+          <input id="orderSearch" type="search" placeholder="Filtrar pedido ou cliente..." aria-label="Filtrar pedidos" />
+          <kbd class="kbd-hint">Ctrl+F</kbd>
+        </div>
+
+        <div class="segmented" role="group" aria-label="Papel do operador">
+          <button id="roleAnalystBtn" type="button" aria-pressed="true" title="Simular operador comum (BR-001)">ANALYST</button>
+          <button id="roleManagerBtn" type="button" class="role-badge-manager" aria-pressed="false" title="Simular gerente com alçada (BR-001)">MANAGER</button>
+        </div>
+
+        <div class="segmented" role="group" aria-label="Modo de densidade">
+          <button id="densityCompactBtn" type="button" aria-pressed="true">compact</button>
+          <button id="densityComfortableBtn" type="button" aria-pressed="false">comfortable</button>
+        </div>
+
+        <button id="openPaletteBtn" type="button" class="top-btn">Comandos <kbd>Ctrl+K</kbd></button>
+        <button id="openHelpBtn" type="button" class="top-btn" aria-label="Ajuda de atalhos"><kbd>?</kbd></button>
+      </div>
+    </header>
+
+    <!-- Main Master-Detail Split -->
+    <main class="workspace">
+      <!-- Master Pane: Dense Roving-Tabindex Order Grid -->
+      <section class="master-pane" aria-label="Fila de pedidos para liberação">
+        <div class="pane-subheader">
+          <span id="queueCounter"><strong>6</strong> pedidos na fila</span>
+          <span>Navegação: <kbd class="kbd-light">j</kbd>/<kbd class="kbd-light">k</kbd> ou <kbd class="kbd-light">↑</kbd>/<kbd class="kbd-light">↓</kbd> (Roving Tabindex)</span>
+        </div>
+        <div class="grid-wrap">
+          <table class="order-grid" role="grid" aria-label="Grade de pedidos pendentes">
+            <thead>
+              <tr>
+                <th style="width: 19%">Pedido</th>
+                <th style="width: 24%">Cliente</th>
+                <th class="num" style="width: 15%">Total Líq.</th>
+                <th class="num" style="width: 12%">Atraso</th>
+                <th class="num" style="width: 13%">Margem %</th>
+                <th style="width: 17%">Guarda</th>
+              </tr>
+            </thead>
+            <tbody id="orderGridBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Detail Pane: Unified Decision Read Model -->
+      <section class="detail-pane" aria-label="Detalhes, Risco e Margem do Pedido">
+        <div class="detail-header">
+          <div class="detail-title-group">
+            <h1>
+              <span id="detOrderNumber" class="mono">PED-2026-1041</span>
+              <span id="detStatusPill" class="pill pill-info">PENDING_RELEASE</span>
+            </h1>
+            <div class="detail-sub">
+              <span id="detCustomerName">—</span> · <span id="detCustomerDoc" class="mono">—</span> · Operador ativo: <strong id="detActiveRole">ANALYST</strong>
+            </div>
+          </div>
+          <div class="action-bar">
+            <button id="editDiscountBtn" type="button" class="btn btn-secondary">
+              Editar Desconto <kbd class="kbd-light">F2</kbd>
+            </button>
+            <button id="openDrawerBtn" type="button" class="btn btn-secondary">
+              Títulos Vencidos <kbd class="kbd-light">D</kbd>
+            </button>
+            <button id="approveBtn" type="button" class="btn btn-primary">
+              Aprovar Pedido <kbd>Ctrl+Enter</kbd>
+            </button>
+          </div>
+        </div>
+
+        <div class="panels-grid">
+          <!-- Risk Panel: BR-001 + BR-002 -->
+          <article class="card" aria-label="Painel de Risco de Crédito e Inadimplência">
+            <div class="card-title">
+              <span>Risk Panel — Crédito &amp; Inadimplência</span>
+              <span class="mono">BR-001 · BR-002</span>
+            </div>
+
+            <div class="metric-row">
+              <span class="metric-label">Total Líquido do Pedido</span>
+              <span id="riskOrderTotal" class="metric-value mono">R$ 0,00</span>
+            </div>
+            <div class="metric-row">
+              <span class="metric-label">Limite Disponível do Cliente</span>
+              <span id="riskAvailableCredit" class="metric-value mono">R$ 0,00</span>
+            </div>
+            <div class="credit-bar-track" aria-hidden="true">
+              <div id="creditBarFill" class="credit-bar-fill" style="width: 0%; background: #16a34a;"></div>
+            </div>
+
+            <div id="br001GuardBox" class="guard-box ok"></div>
+
+            <div class="metric-row" style="margin-top: 4px;">
+              <span class="metric-label">Maior Atraso em Títulos (BR-002)</span>
+              <span id="riskOverdueBadge" class="pill pill-ok">0 dias</span>
+            </div>
+
+            <div id="br002GuardBox" class="guard-box ok"></div>
+
+            <div id="overrideContainer" class="override-group" style="display: none;">
+              <label for="overrideReasonInput">Justificativa Financeira Obrigatória (mín. 10 caracteres — BR-002):</label>
+              <textarea id="overrideReasonInput" placeholder="Ex.: Comprovante TED recebido e validado pelo financeiro..."></textarea>
+            </div>
+          </article>
+
+          <!-- Margin Breakdown Panel: SH-001 (Absorbed Shadow IT) -->
+          <article class="card" aria-label="Composição de Margem Líquida SH-001">
+            <div class="card-title">
+              <span>Margin Breakdown — Planilha Absorvida</span>
+              <span class="pill pill-info mono">SH-001 · DIV-002</span>
+            </div>
+
+            <div class="margin-hero">
+              <div>
+                <div style="font-size: 11px; color: var(--text-secondary); text-transform: uppercase; font-weight: 700;">Margem Líquida (Read-Only)</div>
+                <div id="marginStatusHint" style="font-size: 11px; color: var(--text-muted);">Cálculo em tempo real</div>
+              </div>
+              <div id="marginBigPct" class="big-pct mono">0.00%</div>
+            </div>
+
+            <div class="metric-row">
+              <span class="metric-label">Total Bruto</span>
+              <span id="mGrossTotal" class="metric-value mono">R$ 0,00</span>
+            </div>
+            <div class="metric-row">
+              <span class="metric-label">Desconto Comercial (<kbd class="kbd-light">F2</kbd> inline)</span>
+              <span id="discountDisplayWrap" class="discount-inline-box">
+                <strong id="mDiscountPct" class="mono">0.00%</strong>
+              </span>
+            </div>
+            <div class="metric-row">
+              <span class="metric-label">Total Líquido (net_total)</span>
+              <span id="mNetTotal" class="metric-value mono">R$ 0,00</span>
+            </div>
+            <div class="metric-row">
+              <span class="metric-label">(-) Custo dos Produtos (cost_total)</span>
+              <span id="mCostTotal" class="mono">R$ 0,00</span>
+            </div>
+            <div class="metric-row">
+              <span class="metric-label">(-) Frete Alocado (freight)</span>
+              <span id="mFreight" class="mono">R$ 0,00</span>
+            </div>
+            <div class="metric-row">
+              <span class="metric-label">(-) Comissão Comercial (commission)</span>
+              <span id="mCommission" class="mono">R$ 0,00</span>
+            </div>
+
+            <div class="formula-note mono">
+              ((net_total - cost_total - freight - commission) / net_total) * 100
+            </div>
+          </article>
+        </div>
+
+        <!-- Order Items & Stock (replaces SCR-004 modal) -->
+        <article class="card" aria-label="Itens e Estoque do Pedido">
+          <div class="card-title">
+            <span>Itens e Disponibilidade de Estoque (Substitui SCR-004)</span>
+            <span id="itemsCountLabel" class="mono">0 itens</span>
+          </div>
+          <table class="items-table">
+            <thead>
+              <tr>
+                <th>SKU</th>
+                <th>Descrição</th>
+                <th class="num">Qtd</th>
+                <th class="num">Preço Unit.</th>
+                <th class="num">Custo Unit.</th>
+                <th class="num">Estoque</th>
+              </tr>
+            </thead>
+            <tbody id="itemsTableBody"></tbody>
+          </table>
+        </article>
+      </section>
+    </main>
+
+    <!-- Operational Status Footer -->
+    <footer class="statusbar">
+      <div class="status-shortcuts">
+        <span><kbd class="kbd-light">j</kbd>/<kbd class="kbd-light">k</kbd> Navegar</span>
+        <span><kbd class="kbd-light">F2</kbd> Desconto Inline</span>
+        <span><kbd class="kbd-light">Ctrl+Enter</kbd> Aprovar</span>
+        <span><kbd class="kbd-light">Ctrl+K</kbd> / <kbd class="kbd-light">Alt+K</kbd> Comandos</span>
+        <span><kbd class="kbd-light">Ctrl+F</kbd> Buscar</span>
+        <span><kbd class="kbd-light">?</kbd> Ajuda</span>
+      </div>
+      <span id="dirtyIndicator" class="mono">Estado limpo (sem edições pendentes)</span>
+    </footer>
+  </div>
+
+  <!-- Backdrop -->
+  <div id="backdrop" class="backdrop" aria-hidden="true"></div>
+
+  <!-- Slide-Over Drawer: Overdue Invoices (BR-002 / DIV-001) -->
+  <aside id="overdueDrawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+    <div class="drawer-header">
+      <div>
+        <strong id="drawerTitle">Títulos Vencidos do Cliente</strong>
+        <div id="drawerSubtitle" style="font-size: 12px; color: var(--text-secondary);">Substitui SCR-003 (DIV-001)</div>
+      </div>
+      <button id="closeDrawerBtn" type="button" class="btn btn-secondary">Fechar <kbd class="kbd-light">Esc</kbd></button>
+    </div>
+    <div id="drawerBody" class="drawer-body"></div>
+  </aside>
+
+  <!-- Command Palette Modal (Ctrl+K / Alt+K) -->
+  <div id="commandPalette" class="modal" role="dialog" aria-modal="true" aria-label="Command Palette">
+    <input id="paletteInput" class="palette-input" type="text" placeholder="Digite um comando (ex.: aprovar, desconto, manager, compact)..." />
+    <ul id="paletteList" class="palette-list" role="listbox"></ul>
+  </div>
+
+  <!-- Shortcut Cheatsheet Modal (?) -->
+  <div id="helpModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="helpModalTitle">
+    <div class="drawer-header">
+      <strong id="helpModalTitle">Cola Rápida de Atalhos &amp; Mitigação de Conflitos de Browser</strong>
+      <button id="closeHelpBtn" type="button" class="btn btn-secondary">Fechar <kbd class="kbd-light">Esc</kbd></button>
+    </div>
+    <div class="cheatsheet-body">
+      <table class="cheatsheet-table">
+        <thead>
+          <tr>
+            <th>Atalho</th>
+            <th>Ação no WS-001</th>
+            <th>Mitigação de Conflito</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><kbd class="kbd-light">j</kbd> / <kbd class="kbd-light">k</kbd> / <kbd class="kbd-light">↑</kbd> <kbd class="kbd-light">↓</kbd></td><td>Navegar grade de pedidos</td><td>WAI-ARIA Roving Tabindex; ignora <code>j/k</code> em inputs.</td></tr>
+          <tr><td><kbd class="kbd-light">F2</kbd></td><td>Editar desconto inline (recalcula SH-001)</td><td><code>event.preventDefault()</code> no escopo do workspace.</td></tr>
+          <tr><td><kbd class="kbd-light">Ctrl+Enter</kbd></td><td>Aprovar pedido ativo</td><td><code>preventDefault()</code> + validação rigorosa BR-001 e BR-002.</td></tr>
+          <tr><td><kbd class="kbd-light">Ctrl+K</kbd> / <kbd class="kbd-light">Alt+K</kbd></td><td>Abrir Command Palette</td><td><code>preventDefault()</code> bloqueando busca do navegador.</td></tr>
+          <tr><td><kbd class="kbd-light">Ctrl+F</kbd></td><td>Focar busca estruturada de pedidos</td><td><code>preventDefault()</code> substituindo find nativo do DOM.</td></tr>
+          <tr><td><kbd class="kbd-light">D</kbd></td><td>Abrir Slide-Over Drawer de títulos vencidos</td><td>Ignorado quando foco está em campo de texto.</td></tr>
+          <tr><td><kbd class="kbd-light">F5</kbd> / <kbd class="kbd-light">Ctrl+R</kbd></td><td>Proteção contra perda de edição inline</td><td>Evento <code>beforeunload</code> ativo em <em>dirty state</em>.</td></tr>
+          <tr><td><kbd class="kbd-light">?</kbd></td><td>Abrir/fechar esta cola de atalhos</td><td>Ignorado dentro de <code>input</code>/<code>textarea</code>.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Toast Live Region -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const orders = [
+        {
+          id: "PED-2026-1041",
+          customer: "Distribuidora Atlântico Sul Ltda",
+          doc: "12.345.678/0001-90",
+          status: "PENDING_RELEASE",
+          grossTotal: 20000.00,
+          discountPct: 5.00,
+          costTotal: 12200.00,
+          freight: 850.00,
+          commissionRate: 0.05,
+          availableCredit: 35000.00,
+          maxOverdueDays: 0,
+          financialOverrideReason: "",
+          approvedByRole: null,
+          overdueInvoices: [],
+          items: [
+            { sku: "VAL-401", desc: "Válvula Esfera Inox 2 pol.", qty: 40, unitPrice: 320.00, unitCost: 195.00, stock: 180 },
+            { sku: "FLG-208", desc: "Flange Aço Carbono ANSI 150", qty: 60, unitPrice: 120.00, unitCost: 73.33, stock: 310 }
+          ]
+        },
+        {
+          id: "PED-2026-1042",
+          customer: "Metalúrgica Horizonte Industrial S.A.",
+          doc: "23.456.789/0001-01",
+          status: "PENDING_RELEASE",
+          grossTotal: 30000.00,
+          discountPct: 5.00,
+          costTotal: 18900.00,
+          freight: 1100.00,
+          commissionRate: 0.05,
+          availableCredit: 20000.00,
+          maxOverdueDays: 0,
+          financialOverrideReason: "",
+          approvedByRole: null,
+          overdueInvoices: [],
+          items: [
+            { sku: "MOT-900", desc: "Motor Trifásico 15CV IP55", qty: 6, unitPrice: 4200.00, unitCost: 2650.00, stock: 14 },
+            { sku: "INV-330", desc: "Inversor de Frequência 15CV", qty: 4, unitPrice: 1200.00, unitCost: 750.00, stock: 19 }
+          ]
+        },
+        {
+          id: "PED-2026-1043",
+          customer: "Construtora Serra Verde EIRELI",
+          doc: "34.567.890/0001-12",
+          status: "PENDING_RELEASE",
+          grossTotal: 12500.00,
+          discountPct: 4.00,
+          costTotal: 7400.00,
+          freight: 520.00,
+          commissionRate: 0.05,
+          availableCredit: 50000.00,
+          maxOverdueDays: 22,
+          financialOverrideReason: "",
+          approvedByRole: null,
+          overdueInvoices: [
+            { number: "DUP-88412/01", dueDate: "2026-11-21", days: 22, amount: 4820.00 },
+            { number: "DUP-88901/02", dueDate: "2026-12-03", days: 10, amount: 2150.00 }
+          ],
+          items: [
+            { sku: "CAB-110", desc: "Cabo Flexível 16mm Rolo 100m", qty: 25, unitPrice: 500.00, unitCost: 296.00, stock: 84 }
+          ]
+        },
+        {
+          id: "PED-2026-1044",
+          customer: "Agropecuária Vale Dourado Ltda",
+          doc: "45.678.901/0001-23",
+          status: "PENDING_RELEASE",
+          grossTotal: 44000.00,
+          discountPct: 2.50,
+          costTotal: 27900.00,
+          freight: 1950.00,
+          commissionRate: 0.045,
+          availableCredit: 25000.00,
+          maxOverdueDays: 31,
+          financialOverrideReason: "",
+          approvedByRole: null,
+          overdueInvoices: [
+            { number: "DUP-87105/01", dueDate: "2026-11-12", days: 31, amount: 9400.00 },
+            { number: "DUP-87990/01", dueDate: "2026-11-26", days: 17, amount: 3120.00 }
+          ],
+          items: [
+            { sku: "BMB-700", desc: "Bomba Centrífuga Agrícola 20CV", qty: 4, unitPrice: 11000.00, unitCost: 6975.00, stock: 7 }
+          ]
+        },
+        {
+          id: "PED-2026-1045",
+          customer: "Comercial São Cristóvão Ferragens",
+          doc: "56.789.012/0001-34",
+          status: "PENDING_RELEASE",
+          grossTotal: 15000.00,
+          discountPct: 0.00,
+          costTotal: 9600.00,
+          freight: 600.00,
+          commissionRate: 0.05,
+          availableCredit: 15000.00,
+          maxOverdueDays: 15,
+          financialOverrideReason: "",
+          approvedByRole: null,
+          overdueInvoices: [
+            { number: "DUP-88710/01", dueDate: "2026-11-28", days: 15, amount: 1850.00 }
+          ],
+          items: [
+            { sku: "PRF-050", desc: "Parafuso Sextavado M12 Cx 500un", qty: 50, unitPrice: 300.00, unitCost: 192.00, stock: 260 }
+          ]
+        },
+        {
+          id: "PED-2026-1046",
+          customer: "Logística Express Paraná Ltda",
+          doc: "67.890.123/0001-45",
+          status: "PENDING_RELEASE",
+          grossTotal: 18000.00,
+          discountPct: 12.00,
+          costTotal: 12400.00,
+          freight: 950.00,
+          commissionRate: 0.05,
+          availableCredit: 40000.00,
+          maxOverdueDays: 0,
+          financialOverrideReason: "",
+          approvedByRole: null,
+          overdueInvoices: [],
+          items: [
+            { sku: "PLT-990", desc: "Paleteira Hidráulica 2500kg", qty: 10, unitPrice: 1800.00, unitCost: 1240.00, stock: 28 }
+          ]
+        }
+      ];
+
+      const state = {
+        role: "ANALYST",
+        density: "compact",
+        searchQuery: "",
+        selectedOrderId: "PED-2026-1042",
+        editingDiscount: false,
+        draftDiscount: null,
+        drawerOpen: false,
+        paletteOpen: false,
+        helpOpen: false,
+        paletteIndex: 0
+      };
+
+      const $ = (id) => document.getElementById(id);
+
+      function formatBRL(value) {
+        return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+      }
+
+      /* Formula exata de SH-001: ((net_total - cost_total - freight - commission) / net_total) * 100 */
+      function computeMetrics(order, discountOverride = null) {
+        const discountPct = discountOverride !== null ? discountOverride : order.discountPct;
+        const netTotal = round2(order.grossTotal * (1 - discountPct / 100));
+        const commission = round2(netTotal * order.commissionRate);
+        const netMarginPct = netTotal > 0
+          ? round2(((netTotal - order.costTotal - order.freight - commission) / netTotal) * 100)
+          : 0;
+        return { discountPct, netTotal, commission, netMarginPct };
+      }
+
+      function round2(n) {
+        return Math.round((n + Number.EPSILON) * 100) / 100;
+      }
+
+      function evaluateGuards(order, metrics) {
+        const exceedsCredit = metrics.netTotal > order.availableCredit;
+        const br001Blocked = exceedsCredit && state.role !== "MANAGER";
+        const requiresOverride = order.maxOverdueDays > 15;
+        const overrideValid = order.financialOverrideReason.trim().length >= 10;
+        const br002Blocked = requiresOverride && !overrideValid;
+        const alreadyApproved = order.status === "APPROVED";
+        const canApprove = !alreadyApproved && !br001Blocked && !br002Blocked;
+        return {
+          exceedsCredit,
+          br001Blocked,
+          requiresOverride,
+          overrideValid,
+          br002Blocked,
+          alreadyApproved,
+          canApprove
+        };
+      }
+
+      function getFilteredOrders() {
+        const q = state.searchQuery.trim().toLowerCase();
+        if (!q) return orders;
+        return orders.filter(
+          (o) => o.id.toLowerCase().includes(q) || o.customer.toLowerCase().includes(q)
+        );
+      }
+
+      function getSelectedOrder() {
+        const list = getFilteredOrders();
+        let found = list.find((o) => o.id === state.selectedOrderId);
+        if (!found && list.length > 0) {
+          found = list[0];
+          state.selectedOrderId = found.id;
+        }
+        return found || null;
+      }
+
+      let toastTimer = null;
+      function showToast(message, variant = "info") {
+        const el = $("toast");
+        el.textContent = message;
+        el.className = `toast show ${variant}`;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          el.classList.remove("show");
+        }, 3200);
+      }
+
+      function updateDirtyIndicator() {
+        const el = $("dirtyIndicator");
+        if (state.editingDiscount) {
+          el.textContent = "Edição inline ativa (F2) — proteção beforeunload ligada (F5/Ctrl+R)";
+          el.style.color = "#b45309";
+        } else {
+          el.textContent = "Estado limpo (sem edições pendentes)";
+          el.style.color = "";
+        }
+      }
+
+      function renderGrid(focusSelectedRow = false) {
+        const tbody = $("orderGridBody");
+        const list = getFilteredOrders();
+        const selected = getSelectedOrder();
+        $("queueCounter").innerHTML = `<strong>${list.length}</strong> de ${orders.length} pedidos na fila`;
+        tbody.innerHTML = "";
+
+        if (list.length === 0) {
+          const tr = document.createElement("tr");
+          tr.innerHTML = `<td colspan="6" style="text-align:center;color:var(--text-muted);padding:18px;">Nenhum pedido encontrado para "${state.searchQuery}".</td>`;
+          tbody.appendChild(tr);
+          return;
+        }
+
+        list.forEach((order) => {
+          const isSelected = selected && order.id === selected.id;
+          const m = computeMetrics(order, isSelected && state.editingDiscount ? state.draftDiscount : null);
+          const g = evaluateGuards(order, m);
+
+          let guardPill = `<span class="pill pill-ok">Pronto</span>`;
+          if (g.alreadyApproved) {
+            guardPill = `<span class="pill pill-info">Aprovado</span>`;
+          } else if (g.br001Blocked && g.br002Blocked) {
+            guardPill = `<span class="pill pill-danger">BR-001+002</span>`;
+          } else if (g.br001Blocked) {
+            guardPill = `<span class="pill pill-danger">Alçada MGR</span>`;
+          } else if (g.br002Blocked) {
+            guardPill = `<span class="pill pill-warn">Justif. &gt;15d</span>`;
+          }
+
+          const tr = document.createElement("tr");
+          tr.setAttribute("role", "row");
+          tr.setAttribute("aria-selected", isSelected ? "true" : "false");
+          tr.setAttribute("tabindex", isSelected ? "0" : "-1");
+          tr.dataset.orderId = order.id;
+          if (isSelected) tr.classList.add("selected");
+
+          const overdueText = order.maxOverdueDays > 0 ? `${order.maxOverdueDays}d` : "0d";
+          const overdueStyle = order.maxOverdueDays > 15 ? "color:var(--danger-text);font-weight:700;" : "color:var(--text-muted);";
+          const marginStyle = m.netMarginPct < 15 ? "color:var(--danger-text);font-weight:700;" : "color:var(--ok-text);font-weight:700;";
+
+          tr.innerHTML = `
+            <td class="mono"><strong>${order.id}</strong></td>
+            <td title="${order.customer}">${order.customer}</td>
+            <td class="num mono">${formatBRL(m.netTotal)}</td>
+            <td class="num mono" style="${overdueStyle}">${overdueText}</td>
+            <td class="num mono" style="${marginStyle}">${m.netMarginPct.toFixed(2)}%</td>
+            <td>${guardPill}</td>
+          `;
+
+          tr.addEventListener("click", () => {
+            if (state.editingDiscount) cancelDiscountEdit(false);
+            state.selectedOrderId = order.id;
+            renderAll(true);
+          });
+
+          tbody.appendChild(tr);
+        });
+
+        if (focusSelectedRow && selected) {
+          const activeRow = tbody.querySelector(`tr[data-order-id="${selected.id}"]`);
+          if (activeRow) {
+            activeRow.focus({ preventScroll: false });
+          }
+        }
+      }
+
+      function renderDetail() {
+        const order = getSelectedOrder();
+        if (!order) return;
+
+        const m = computeMetrics(order, state.editingDiscount ? state.draftDiscount : null);
+        const g = evaluateGuards(order, m);
+
+        $("detOrderNumber").textContent = order.id;
+        $("detCustomerName").textContent = order.customer;
+        $("detCustomerDoc").textContent = order.doc;
+        $("detActiveRole").textContent = state.role;
+
+        const statusPill = $("detStatusPill");
+        if (order.status === "APPROVED") {
+          statusPill.textContent = `APPROVED (${order.approvedByRole})`;
+          statusPill.className = "pill pill-ok";
+        } else {
+          statusPill.textContent = "PENDING_RELEASE";
+          statusPill.className = "pill pill-info";
+        }
+
+        // Risk Panel - BR-001
+        $("riskOrderTotal").textContent = formatBRL(m.netTotal);
+        $("riskAvailableCredit").textContent = formatBRL(order.availableCredit);
+        const pctUsed = Math.min(100, Math.round((m.netTotal / Math.max(1, order.availableCredit)) * 100));
+        const fill = $("creditBarFill");
+        fill.style.width = `${pctUsed}%`;
+        fill.style.background = g.exceedsCredit ? "#dc2626" : "#16a34a";
+
+        const br001Box = $("br001GuardBox");
+        if (!g.exceedsCredit) {
+          br001Box.className = "guard-box ok";
+          br001Box.innerHTML = `<strong>BR-001 OK:</strong> Total líquido dentro do limite disponível (${pctUsed}%). Aprovação permitida para <code>${state.role}</code>.`;
+        } else if (state.role === "MANAGER") {
+          br001Box.className = "guard-box warn";
+          br001Box.innerHTML = `<strong>BR-001 (Alçada Atendida):</strong> Pedido excede limite disponível em ${formatBRL(m.netTotal - order.availableCredit)}, mas papel ativo é <code>MANAGER</code>.`;
+        } else {
+          br001Box.className = "guard-box danger";
+          br001Box.innerHTML = `<strong>BR-001 BLOQUEADO:</strong> Total excede limite em ${formatBRL(m.netTotal - order.availableCredit)}. Exige papel <code>MANAGER</code> para aprovar (altere o papel no topo para testar).`;
+        }
+
+        // Risk Panel - BR-002
+        const overdueBadge = $("riskOverdueBadge");
+        overdueBadge.textContent = `${order.maxOverdueDays} dias`;
+        overdueBadge.className = order.maxOverdueDays > 15 ? "pill pill-danger" : (order.maxOverdueDays > 0 ? "pill pill-warn" : "pill pill-ok");
+
+        const br002Box = $("br002GuardBox");
+        const overrideContainer = $("overrideContainer");
+        const overrideInput = $("overrideReasonInput");
+
+        if (!g.requiresOverride) {
+          br002Box.className = "guard-box ok";
+          br002Box.innerHTML = order.maxOverdueDays === 15
+            ? `<strong>BR-002 OK (Fronteira 15d):</strong> Maior atraso é exatamente 15 dias (regra bloqueia apenas <code>&gt; 15</code> dias).`
+            : `<strong>BR-002 OK:</strong> Nenhum título vencido há mais de 15 dias.`;
+          overrideContainer.style.display = "none";
+        } else {
+          overrideContainer.style.display = "flex";
+          if (overrideInput.value !== order.financialOverrideReason) {
+            overrideInput.value = order.financialOverrideReason;
+          }
+          overrideInput.disabled = order.status === "APPROVED";
+          if (g.overrideValid) {
+            br002Box.className = "guard-box warn";
+            br002Box.innerHTML = `<strong>BR-002 (Override Preenchido):</strong> Atraso de ${order.maxOverdueDays} dias com justificativa financeira registrada (${order.financialOverrideReason.trim().length} caracteres).`;
+          } else {
+            br002Box.className = "guard-box danger";
+            br002Box.innerHTML = `<strong>BR-002 BLOQUEADO:</strong> Cliente possui título vencido há ${order.maxOverdueDays} dias (&gt; 15). Informe justificativa financeira abaixo ou abra o Drawer (tecla <code>D</code>).`;
+          }
+        }
+
+        // Margin Breakdown - SH-001
+        const bigPct = $("marginBigPct");
+        bigPct.textContent = `${m.netMarginPct.toFixed(2)}%`;
+        bigPct.style.color = m.netMarginPct < 15 ? "var(--danger-text)" : "var(--ok-text)";
+        $("marginStatusHint").textContent = m.netMarginPct < 15
+          ? "Atenção: margem abaixo de 15% — revise desconto (F2)"
+          : "Margem líquida saudável (planilha SH-001 absorvida)";
+
+        $("mGrossTotal").textContent = formatBRL(order.grossTotal);
+        $("mNetTotal").textContent = formatBRL(m.netTotal);
+        $("mCostTotal").textContent = formatBRL(order.costTotal);
+        $("mFreight").textContent = formatBRL(order.freight);
+        $("mCommission").textContent = `${formatBRL(m.commission)} (${(order.commissionRate * 100).toFixed(1)}%)`;
+
+        const discountWrap = $("discountDisplayWrap");
+        if (state.editingDiscount) {
+          if (!$("inlineDiscountInput")) {
+            discountWrap.innerHTML = `
+              <input id="inlineDiscountInput" class="discount-input" type="number" step="0.5" min="0" max="40" value="${state.draftDiscount}" aria-label="Desconto percentual inline" />
+              <span class="mono">%</span>
+              <button id="saveDiscountInlineBtn" type="button" class="btn btn-primary" style="padding:3px 7px;font-size:11px;">Enter</button>
+              <button id="cancelDiscountInlineBtn" type="button" class="btn btn-secondary" style="padding:3px 7px;font-size:11px;">Esc</button>
+            `;
+            const inp = $("inlineDiscountInput");
+            inp.focus();
+            inp.select();
+            inp.addEventListener("input", (e) => {
+              const val = parseFloat(e.target.value);
+              state.draftDiscount = Number.isFinite(val) ? Math.min(40, Math.max(0, val)) : 0;
+              renderGrid(false);
+              renderDetail();
+            });
+            inp.addEventListener("keydown", (e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commitDiscountEdit();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                cancelDiscountEdit(true);
+              }
+            });
+            $("saveDiscountInlineBtn").addEventListener("click", commitDiscountEdit);
+            $("cancelDiscountInlineBtn").addEventListener("click", () => cancelDiscountEdit(true));
+          }
+        } else {
+          discountWrap.innerHTML = `<strong id="mDiscountPct" class="mono">${order.discountPct.toFixed(2)}%</strong>`;
+        }
+
+        // Items Table
+        $("itemsCountLabel").textContent = `${order.items.length} ${order.items.length === 1 ? "item" : "itens"}`;
+        $("itemsTableBody").innerHTML = order.items.map((item) => `
+          <tr>
+            <td class="mono">${item.sku}</td>
+            <td>${item.desc}</td>
+            <td class="num mono">${item.qty}</td>
+            <td class="num mono">${formatBRL(item.unitPrice)}</td>
+            <td class="num mono">${formatBRL(item.unitCost)}</td>
+            <td class="num mono"><span class="pill pill-ok">${item.stock} un</span></td>
+          </tr>
+        `).join("");
+
+        // Action Buttons State
+        const approveBtn = $("approveBtn");
+        approveBtn.disabled = !g.canApprove;
+        $("editDiscountBtn").disabled = order.status === "APPROVED";
+        updateDirtyIndicator();
+      }
+
+      function renderDrawer() {
+        const order = getSelectedOrder();
+        const drawer = $("overdueDrawer");
+        const body = $("drawerBody");
+        if (!order) return;
+
+        $("drawerSubtitle").textContent = `${order.customer} · Maior atraso: ${order.maxOverdueDays} dias (Substitui SCR-003)`;
+
+        if (order.overdueInvoices.length === 0) {
+          body.innerHTML = `<div class="guard-box ok">Nenhum título vencido em aberto para este cliente.</div>`;
+        } else {
+          const totalOverdue = order.overdueInvoices.reduce((acc, inv) => acc + inv.amount, 0);
+          body.innerHTML = `
+            <div class="guard-box ${order.maxOverdueDays > 15 ? "danger" : "warn"}">
+              <strong>Total vencido:</strong> <span class="mono">${formatBRL(totalOverdue)}</span> em ${order.overdueInvoices.length} duplicata(s).
+              ${order.maxOverdueDays > 15 ? "<br/>Regra <strong>BR-002</strong> ativa: justificativa financeira obrigatória." : "<br/>Dentro da tolerância de 15 dias (BR-002 não bloqueia)."}
+            </div>
+            <table class="items-table">
+              <thead>
+                <tr>
+                  <th>Duplicata</th>
+                  <th>Vencimento</th>
+                  <th class="num">Atraso</th>
+                  <th class="num">Valor</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${order.overdueInvoices.map((inv) => `
+                  <tr>
+                    <td class="mono">${inv.number}</td>
+                    <td class="mono">${inv.dueDate}</td>
+                    <td class="num mono" style="${inv.days > 15 ? "color:var(--danger-text);font-weight:700;" : ""}">${inv.days}d</td>
+                    <td class="num mono">${formatBRL(inv.amount)}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          `;
+        }
+
+        drawer.classList.toggle("open", state.drawerOpen);
+        syncBackdrop();
+      }
+
+      function startDiscountEdit() {
+        const order = getSelectedOrder();
+        if (!order) return;
+        if (order.status === "APPROVED") {
+          showToast("Pedido já aprovado — desconto bloqueado para alteração.", "warn");
+          return;
+        }
+        state.editingDiscount = true;
+        state.draftDiscount = order.discountPct;
+        renderDetail();
+      }
+
+      function commitDiscountEdit() {
+        const order = getSelectedOrder();
+        if (!order || !state.editingDiscount) return;
+        order.discountPct = round2(state.draftDiscount);
+        state.editingDiscount = false;
+        state.draftDiscount = null;
+        const m = computeMetrics(order);
+        renderAll(true);
+        showToast(`Desconto atualizado para ${order.discountPct.toFixed(2)}%. Nova margem líquida (SH-001): ${m.netMarginPct.toFixed(2)}%.`, "ok");
+      }
+
+      function cancelDiscountEdit(refocusGrid = true) {
+        state.editingDiscount = false;
+        state.draftDiscount = null;
+        renderAll(refocusGrid);
+      }
+
+      function attemptApproveOrder() {
+        const order = getSelectedOrder();
+        if (!order) return;
+        if (state.editingDiscount) {
+          commitDiscountEdit();
+        }
+        const m = computeMetrics(order);
+        const g = evaluateGuards(order, m);
+
+        if (g.alreadyApproved) {
+          showToast(`Pedido ${order.id} já está aprovado (409 ERR_INVALID_ORDER_STATE).`, "warn");
+          return;
+        }
+        if (g.br001Blocked) {
+          showToast(`BLOQUEADO (BR-001 / 403 ERR_MANAGER_APPROVAL_REQUIRED): total ${formatBRL(m.netTotal)} excede limite ${formatBRL(order.availableCredit)} para papel ANALYST.`, "danger");
+          return;
+        }
+        if (g.br002Blocked) {
+          showToast(`BLOQUEADO (BR-002 / 422 ERR_FINANCIAL_OVERRIDE_REQUIRED): cliente com atraso de ${order.maxOverdueDays}d exige justificativa financeira (>= 10 caracteres).`, "danger");
+          $("overrideReasonInput").focus();
+          return;
+        }
+
+        order.status = "APPROVED";
+        order.approvedByRole = state.role;
+        renderAll(true);
+        showToast(`Pedido ${order.id} APROVADO por ${state.role}! Snapshot margem SH-001: ${m.netMarginPct.toFixed(2)}%. Evento OrderApproved publicado.`, "ok");
+      }
+
+      function setRole(role) {
+        state.role = role;
+        $("roleAnalystBtn").setAttribute("aria-pressed", role === "ANALYST" ? "true" : "false");
+        $("roleManagerBtn").setAttribute("aria-pressed", role === "MANAGER" ? "true" : "false");
+        renderAll(false);
+        showToast(`Papel do operador alternado para ${role}. Guardas BR-001 reavaliadas.`, "info");
+      }
+
+      function setDensity(density) {
+        state.density = density;
+        document.body.dataset.density = density;
+        $("densityCompactBtn").setAttribute("aria-pressed", density === "compact" ? "true" : "false");
+        $("densityComfortableBtn").setAttribute("aria-pressed", density === "comfortable" ? "true" : "false");
+      }
+
+      function syncBackdrop() {
+        const anyOpen = state.drawerOpen || state.paletteOpen || state.helpOpen;
+        $("backdrop").classList.toggle("open", anyOpen);
+      }
+
+      function closeAllOverlays() {
+        state.drawerOpen = false;
+        state.paletteOpen = false;
+        state.helpOpen = false;
+        $("overdueDrawer").classList.remove("open");
+        $("commandPalette").classList.remove("open");
+        $("helpModal").classList.remove("open");
+        syncBackdrop();
+      }
+
+      function getPaletteCommands() {
+        return [
+          { label: "Aprovar Pedido Selecionado (respeita BR-001 / BR-002)", shortcut: "Ctrl+Enter", run: () => attemptApproveOrder() },
+          { label: "Editar Desconto Inline (recalcula margem SH-001)", shortcut: "F2", run: () => startDiscountEdit() },
+          { label: "Abrir Slide-Over Drawer de Títulos Vencidos (BR-002)", shortcut: "D", run: () => { state.drawerOpen = true; renderDrawer(); } },
+          { label: `Alternar Papel para ${state.role === "ANALYST" ? "MANAGER" : "ANALYST"}`, shortcut: "Role", run: () => setRole(state.role === "ANALYST" ? "MANAGER" : "ANALYST") },
+          { label: `Alternar Densidade para ${state.density === "compact" ? "comfortable" : "compact"}`, shortcut: "UI", run: () => setDensity(state.density === "compact" ? "comfortable" : "compact") },
+          { label: "Focar Busca Estruturada de Pedidos", shortcut: "Ctrl+F", run: () => { $("orderSearch").focus(); $("orderSearch").select(); } },
+          { label: "Abrir Cola Rápida de Atalhos", shortcut: "?", run: () => openHelpModal() }
+        ];
+      }
+
+      function openCommandPalette() {
+        closeAllOverlays();
+        state.paletteOpen = true;
+        state.paletteIndex = 0;
+        $("commandPalette").classList.add("open");
+        syncBackdrop();
+        const inp = $("paletteInput");
+        inp.value = "";
+        renderPaletteList("");
+        inp.focus();
+      }
+
+      function renderPaletteList(filter) {
+        const q = filter.trim().toLowerCase();
+        const cmds = getPaletteCommands().filter((c) => c.label.toLowerCase().includes(q) || c.shortcut.toLowerCase().includes(q));
+        const ul = $("paletteList");
+        if (state.paletteIndex >= cmds.length) state.paletteIndex = Math.max(0, cmds.length - 1);
+
+        ul.innerHTML = "";
+        cmds.forEach((cmd, idx) => {
+          const li = document.createElement("li");
+          li.setAttribute("role", "option");
+          if (idx === state.paletteIndex) li.classList.add("active");
+          li.innerHTML = `<span>${cmd.label}</span><kbd class="kbd-light">${cmd.shortcut}</kbd>`;
+          li.addEventListener("click", () => {
+            closeAllOverlays();
+            cmd.run();
+          });
+          ul.appendChild(li);
+        });
+        ul.dataset.count = String(cmds.length);
+      }
+
+      function openHelpModal() {
+        closeAllOverlays();
+        state.helpOpen = true;
+        $("helpModal").classList.add("open");
+        syncBackdrop();
+      }
+
+      function moveSelection(delta) {
+        const list = getFilteredOrders();
+        if (list.length === 0) return;
+        const idx = list.findIndex((o) => o.id === state.selectedOrderId);
+        const nextIdx = Math.min(list.length - 1, Math.max(0, (idx === -1 ? 0 : idx) + delta));
+        if (list[nextIdx].id !== state.selectedOrderId) {
+          if (state.editingDiscount) cancelDiscountEdit(false);
+          state.selectedOrderId = list[nextIdx].id;
+          renderAll(true);
+        }
+      }
+
+      function isTextInputFocused() {
+        const tag = document.activeElement ? document.activeElement.tagName : "";
+        return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+      }
+
+      function renderAll(focusGrid = false) {
+        renderGrid(focusGrid);
+        renderDetail();
+        if (state.drawerOpen) renderDrawer();
+      }
+
+      // Wire UI Events
+      $("roleAnalystBtn").addEventListener("click", () => setRole("ANALYST"));
+      $("roleManagerBtn").addEventListener("click", () => setRole("MANAGER"));
+      $("densityCompactBtn").addEventListener("click", () => setDensity("compact"));
+      $("densityComfortableBtn").addEventListener("click", () => setDensity("comfortable"));
+      $("openPaletteBtn").addEventListener("click", openCommandPalette);
+      $("openHelpBtn").addEventListener("click", openHelpModal);
+      $("closeHelpBtn").addEventListener("click", () => { closeAllOverlays(); renderGrid(true); });
+      $("openDrawerBtn").addEventListener("click", () => { closeAllOverlays(); state.drawerOpen = true; renderDrawer(); });
+      $("closeDrawerBtn").addEventListener("click", () => { closeAllOverlays(); renderGrid(true); });
+      $("backdrop").addEventListener("click", () => { closeAllOverlays(); renderGrid(true); });
+      $("editDiscountBtn").addEventListener("click", startDiscountEdit);
+      $("approveBtn").addEventListener("click", attemptApproveOrder);
+
+      $("orderSearch").addEventListener("input", (e) => {
+        state.searchQuery = e.target.value;
+        renderAll(false);
+      });
+
+      $("overrideReasonInput").addEventListener("input", (e) => {
+        const order = getSelectedOrder();
+        if (!order) return;
+        order.financialOverrideReason = e.target.value;
+        renderGrid(false);
+        renderDetail();
+      });
+
+      $("paletteInput").addEventListener("input", (e) => {
+        state.paletteIndex = 0;
+        renderPaletteList(e.target.value);
+      });
+
+      $("paletteInput").addEventListener("keydown", (e) => {
+        const q = $("paletteInput").value.trim().toLowerCase();
+        const cmds = getPaletteCommands().filter((c) => c.label.toLowerCase().includes(q) || c.shortcut.toLowerCase().includes(q));
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          state.paletteIndex = Math.min(cmds.length - 1, state.paletteIndex + 1);
+          renderPaletteList($("paletteInput").value);
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          state.paletteIndex = Math.max(0, state.paletteIndex - 1);
+          renderPaletteList($("paletteInput").value);
+        } else if (e.key === "Enter" && cmds[state.paletteIndex]) {
+          e.preventDefault();
+          const cmd = cmds[state.paletteIndex];
+          closeAllOverlays();
+          cmd.run();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          closeAllOverlays();
+          renderGrid(true);
+        }
+      });
+
+      // Global Keyboard-First Handler with Explicit Browser Conflict Mitigation
+      window.addEventListener("keydown", (e) => {
+        const mod = e.ctrlKey || e.metaKey;
+
+        // Escape closes overlays
+        if (e.key === "Escape" && (state.drawerOpen || state.paletteOpen || state.helpOpen)) {
+          e.preventDefault();
+          closeAllOverlays();
+          renderGrid(true);
+          return;
+        }
+
+        // Ctrl+K / Cmd+K / Alt+K -> Command Palette
+        if ((mod && e.key.toLowerCase() === "k") || (e.altKey && e.key.toLowerCase() === "k")) {
+          e.preventDefault();
+          openCommandPalette();
+          return;
+        }
+
+        // Ctrl+F / Cmd+F -> Structured Order Search (replaces native DOM find)
+        if (mod && e.key.toLowerCase() === "f") {
+          e.preventDefault();
+          closeAllOverlays();
+          $("orderSearch").focus();
+          $("orderSearch").select();
+          return;
+        }
+
+        // Ctrl+Enter / Cmd+Enter -> Approve Order (respecting BR-001 & BR-002 guards)
+        if (mod && e.key === "Enter") {
+          e.preventDefault();
+          attemptApproveOrder();
+          return;
+        }
+
+        // F2 -> Inline Discount Edit (preventDefault blocks browser action)
+        if (e.key === "F2") {
+          e.preventDefault();
+          closeAllOverlays();
+          startDiscountEdit();
+          return;
+        }
+
+        // F5 / Ctrl+R dirty-state guard
+        if (state.editingDiscount && (e.key === "F5" || (mod && e.key.toLowerCase() === "r"))) {
+          e.preventDefault();
+          showToast("Edição inline de desconto ativa! Confirme com Enter ou cancele com Esc antes de recarregar.", "warn");
+          return;
+        }
+
+        // Ignore single-key shortcuts when typing inside inputs/textareas
+        if (isTextInputFocused() || state.paletteOpen) {
+          return;
+        }
+
+        // ? -> Shortcut Cheatsheet
+        if (e.key === "?") {
+          e.preventDefault();
+          if (state.helpOpen) {
+            closeAllOverlays();
+            renderGrid(true);
+          } else {
+            openHelpModal();
+          }
+          return;
+        }
+
+        // D -> Overdue Invoices Drawer
+        if (e.key.toLowerCase() === "d") {
+          e.preventDefault();
+          state.drawerOpen = !state.drawerOpen;
+          renderDrawer();
+          return;
+        }
+
+        // j / k / ArrowDown / ArrowUp -> Roving Tabindex Navigation
+        if (e.key === "j" || e.key === "ArrowDown") {
+          e.preventDefault();
+          moveSelection(1);
+        } else if (e.key === "k" || e.key === "ArrowUp") {
+          e.preventDefault();
+          moveSelection(-1);
+        }
+      });
+
+      // Browser-level beforeunload guard for dirty inline edit state
+      window.addEventListener("beforeunload", (e) => {
+        if (state.editingDiscount) {
+          e.preventDefault();
+          e.returnValue = "";
+        }
+      });
+
+      // Initial Render
+      renderAll(true);
+    })();
+  </script>
+</body>
+</html>

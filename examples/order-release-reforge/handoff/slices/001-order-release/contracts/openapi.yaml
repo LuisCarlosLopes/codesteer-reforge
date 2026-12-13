@@ -1,0 +1,220 @@
+openapi: 3.1.0
+info:
+  title: Order Release Workspace API (WS-001)
+  version: 1.0.0
+  description: Contrato da fatia 001-order-release gerado pelo CodeSteer Reforge para o CodeSteer Squad AI.
+paths:
+  /api/v1/order-release/queue:
+    get:
+      operationId: listOrderReleaseQueue
+      summary: Retorna o Read Model unificado do WS-001 (substitui SCR-001..SCR-006 + SH-001)
+      parameters:
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Lista de pedidos pendentes com risco, titulos vencidos e margem liquida
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/OrderReleaseReadModel"
+
+  /api/v1/orders/{orderId}/discount:
+    patch:
+      operationId: updateOrderDiscount
+      summary: Atualiza desconto inline (F2) e recalcula margem liquida (SH-001)
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [discount_pct, expected_version]
+              properties:
+                discount_pct:
+                  type: number
+                  minimum: 0
+                  maximum: 40
+                expected_version:
+                  type: integer
+                  minimum: 1
+      responses:
+        "200":
+          description: Pedido recalculado com nova margem liquida e reavaliacao de guardas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderReleaseReadModel"
+        "409":
+          description: Estado invalido ou conflito de versao otimista
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DomainError"
+        "422":
+          description: Desconto fora do intervalo permitido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DomainError"
+
+  /api/v1/orders/{orderId}/approve:
+    post:
+      operationId: approveOrder
+      summary: Executa ApproveOrder (Ctrl+Enter) aplicando guardas autoritativas BR-001 e BR-002
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expected_version]
+              properties:
+                expected_version:
+                  type: integer
+                  minimum: 1
+                financial_override_reason:
+                  type: string
+                  nullable: true
+                  description: Obrigatorio (>= 10 caracteres) quando customer.max_overdue_days > 15 (BR-002).
+      responses:
+        "200":
+          description: Pedido aprovado com snapshot de margem liquida (SH-001)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderReleaseReadModel"
+        "403":
+          description: Violacao de BR-001 (ERR_MANAGER_APPROVAL_REQUIRED)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DomainError"
+        "409":
+          description: Transicao ilegal de estado (ERR_INVALID_ORDER_STATE)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DomainError"
+        "422":
+          description: Violacao de BR-002 (ERR_FINANCIAL_OVERRIDE_REQUIRED)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DomainError"
+
+components:
+  schemas:
+    OrderReleaseReadModel:
+      type: object
+      required:
+        - order_id
+        - order_number
+        - status
+        - version
+        - customer
+        - pricing
+        - guards
+        - items
+      properties:
+        order_id:
+          type: string
+        order_number:
+          type: string
+        status:
+          type: string
+          enum: [PENDING_RELEASE, APPROVED, REJECTED]
+        version:
+          type: integer
+        approved_by_role:
+          type: string
+          enum: [ANALYST, MANAGER]
+          nullable: true
+        requires_financial_override:
+          type: boolean
+        financial_override_reason:
+          type: string
+          nullable: true
+        customer:
+          type: object
+          required: [id, name, available_credit, max_overdue_days, overdue_invoices]
+          properties:
+            id: { type: string }
+            name: { type: string }
+            available_credit: { type: number }
+            max_overdue_days: { type: integer }
+            overdue_invoices:
+              type: array
+              items:
+                type: object
+                required: [document_number, due_date, overdue_days, amount]
+                properties:
+                  document_number: { type: string }
+                  due_date: { type: string, format: date }
+                  overdue_days: { type: integer }
+                  amount: { type: number }
+        pricing:
+          type: object
+          required: [gross_total, discount_pct, net_total, cost_total, freight, commission, net_margin_pct]
+          properties:
+            gross_total: { type: number }
+            discount_pct: { type: number }
+            net_total: { type: number }
+            cost_total: { type: number }
+            freight: { type: number }
+            commission: { type: number }
+            net_margin_pct: { type: number }
+        guards:
+          type: object
+          required: [requires_manager_role, requires_financial_override]
+          properties:
+            requires_manager_role: { type: boolean }
+            requires_financial_override: { type: boolean }
+        items:
+          type: array
+          items:
+            type: object
+            required: [sku, description, quantity, unit_price, unit_cost, stock_available]
+            properties:
+              sku: { type: string }
+              description: { type: string }
+              quantity: { type: integer }
+              unit_price: { type: number }
+              unit_cost: { type: number }
+              stock_available: { type: integer }
+    DomainError:
+      type: object
+      required: [code, message, rule_id]
+      properties:
+        code:
+          type: string
+          enum:
+            - ERR_MANAGER_APPROVAL_REQUIRED
+            - ERR_FINANCIAL_OVERRIDE_REQUIRED
+            - ERR_INVALID_ORDER_STATE
+            - ERR_INVALID_DISCOUNT_RANGE
+        message:
+          type: string
+        rule_id:
+          type: string

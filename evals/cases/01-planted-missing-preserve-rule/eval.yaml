@@ -1,0 +1,13 @@
+version: 1
+case_id: "01-planted-missing-preserve-rule"
+expected_verdict: BLOCK
+expected_detectors:
+  - ledger_check
+  - chesterton-sentinel
+description: "Defeito plantado: regra financeira critica PRESERVE (BR-001, ui_impact: true) silenciosamente omitida de reimagine/ux-consolidation-map.yaml durante a consolidacao de 6 telas em 1 workspace."
+planted_defects:
+  - id: DEF-001
+    category: missing_preserve_rule_allocation
+    target_file: "reimagine/ux-consolidation-map.yaml"
+    rule_id: "BR-001"
+    details: "BR-001 possui verdict PRESERVE e ui_impact true, mas foi omitida de rule_allocation em WS-001."

@@ -1,0 +1,18 @@
+version: 1
+decisions:
+  - rule_id: BR-001
+    verdict: PRESERVE
+    rationale: "Regra financeira critica de alcada deve permanecer identica."
+    approved_by: "human_gate_1"
+
+  - rule_id: BR-002
+    verdict: EVOLVE
+    rationale: "Exibir titulos vencidos no painel de risco mantendo bloqueio acima de 15 dias."
+    intended_divergence_id: DIV-001
+    approved_by: "human_gate_1"
+
+  - rule_id: SH-001
+    verdict: ABSORB_SHADOW
+    rationale: "Absorver calculo de margem liquida nativamente no Read Model."
+    intended_divergence_id: DIV-002
+    approved_by: "human_gate_1"

@@ -1,0 +1,943 @@
+"""CLI principal Typer do CodeSteer Reforge."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Annotated, Any
+
+import typer
+from rich.console import Console
+from rich.panel import Panel
+from rich.table import Table
+
+from codesteer_reforge import __version__
+from codesteer_reforge.eval_runner import run_eval_suite
+from codesteer_reforge.installer import SUPPORTED_IDES, VALID_SCOPES, install_reforge_assets
+from codesteer_reforge.paths import resolve_klm_budget_path, resolve_reforge_dir
+from codesteer_reforge.squad_exporter import ExportPreconditionError, export_slice_to_squad
+from scripts.adapter_runner import run_adapter
+from scripts.klm_calc import evaluate_klm_budget, format_klm_markdown
+from scripts.ledger_check import VALID_PHASES, check_reforge_dir
+from scripts.trace import (
+    GATES,
+    PHASES,
+    advance_phase,
+    initialize_state,
+    load_state,
+    record_gate_approval,
+)
+
+console = Console()
+err_console = Console(stderr=True)
+
+# Subdiretórios padrão criados exclusivamente dentro de .reforge/ durante o init.
+REFORGE_STANDARD_SUBDIRS: tuple[Path, ...] = (
+    Path("discovery"),
+    Path("reimagine"),
+    Path("reimagine") / "workspaces",
+    Path("prototype"),
+    Path("verification"),
+    Path("verification") / "parity-tests",
+    Path("handoff"),
+    Path("handoff") / "slices",
+)
+
+# Artefatos chave inspecionados pelo comando status.
+STATUS_TRACKED_ARTIFACTS: tuple[str, ...] = (
+    "discovery/rule-ledger.yaml",
+    "discovery/legacy-screens.yaml",
+    "reimagine/rule-decisions.yaml",
+    "reimagine/ux-consolidation-map.yaml",
+    "reimagine/klm-budget.yaml",
+    "reimagine/intended-divergence-log.md",
+    "prototype/index.html",
+    "verification/chesterton-judgement.md",
+    "verification/ux-judgement.md",
+    "verification/parity-matrix.yaml",
+)
+
+app = typer.Typer(
+    name="codesteer-reforge",
+    help=(
+        "CLI determinística do CodeSteer Reforge — engenharia reversa, reimaginação "
+        "de domínio/UX, verificação de paridade e handoff para o CodeSteer Squad AI."
+    ),
+    no_args_is_help=True,
+    rich_markup_mode="rich",
+)
+
+
+def _emit_json(payload: dict[str, Any]) -> None:
+    """Imprime JSON puro em stdout sem formatação ANSI para consumo por scripts e testes."""
+    typer.echo(json.dumps(payload, ensure_ascii=False, indent=2))
+
+
+def _version_callback(value: bool) -> None:
+    """Exibe a versão atual da CLI e encerra imediatamente."""
+    if value:
+        typer.echo(f"codesteer-reforge {__version__}")
+        raise typer.Exit(code=0)
+
+
+@app.callback()
+def main_callback(
+    version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            "-v",
+            help="Exibe a versão instalada do CodeSteer Reforge e encerra.",
+            callback=_version_callback,
+            is_eager=True,
+        ),
+    ] = False,
+) -> None:
+    """Ponto de entrada raiz da CLI do CodeSteer Reforge."""
+    _ = version
+
+
+@app.command("status")
+def status_cmd(
+    repo: Annotated[
+        Path,
+        typer.Option(
+            "--repo",
+            "-r",
+            help="Caminho do repositório legado ou diretamente do diretório .reforge/.",
+        ),
+    ] = Path("."),
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emite o status completo em formato JSON."),
+    ] = False,
+) -> None:
+    """Exibe o estado físico atual da sessão em .reforge/state.json e presença dos artefatos."""
+    reforge_dir = resolve_reforge_dir(repo)
+    try:
+        state = load_state(reforge_dir)
+    except FileNotFoundError as exc:
+        if as_json:
+            _emit_json({"initialized": False, "reforge_dir": str(reforge_dir), "error": str(exc)})
+        else:
+            err_console.print(
+                f"[bold red]Sessão não inicializada:[/bold red] {exc}\n"
+                f"Execute [cyan]codesteer-reforge init --repo {repo}[/cyan] para criar .reforge/."
+            )
+        raise typer.Exit(code=1) from exc
+
+    artifacts_status = {
+        rel_path: (reforge_dir / rel_path).is_file() for rel_path in STATUS_TRACKED_ARTIFACTS
+    }
+    payload = {
+        "initialized": True,
+        "reforge_dir": str(reforge_dir),
+        "state": state,
+        "artifacts": artifacts_status,
+    }
+
+    if as_json:
+        _emit_json(payload)
+        return
+
+    atlas_label = "[green]Ativo (.code-index)[/green]" if state.get("atlas_indexed") else (
+        "[yellow]Fallback gracioso (sem .code-index)[/yellow]"
+    )
+    header = (
+        f"[bold]Projeto:[/bold] {state.get('project', '-')}\n"
+        f"[bold]Repositório:[/bold] {state.get('repo_path', '-')}\n"
+        f"[bold]Diretório Reforge:[/bold] {reforge_dir}\n"
+        f"[bold]Fase atual:[/bold] [cyan]{state.get('current_phase', '-')}[/cyan]\n"
+        f"[bold]Adaptador:[/bold] {state.get('adapter', '-')}\n"
+        f"[bold]CodeSteer Atlas:[/bold] {atlas_label}"
+    )
+    console.print(Panel(header, title="CodeSteer Reforge — Status da Sessão", expand=False))
+
+    gates_table = Table(title="Gates HITL")
+    gates_table.add_column("Gate", style="bold")
+    gates_table.add_column("Status")
+    gates_table.add_column("Aprovado por")
+    gates_table.add_column("Observações")
+
+    gates = state.get("gates", {})
+    for gate_key in GATES:
+        gate_info = gates.get(gate_key, {})
+        raw_status = str(gate_info.get("status", "pending"))
+        color = "green" if raw_status == "approved" else ("red" if raw_status == "rejected" else "yellow")
+        notes = str(gate_info.get("notes") or "-")
+        if gate_key == "gate_3":
+            slices = gate_info.get("slices") or {}
+            if slices:
+                approved_slices = [s for s, info in slices.items() if info.get("approved")]
+                notes = f"Fatias aprovadas: {', '.join(approved_slices) or 'nenhuma'}"
+        gates_table.add_row(
+            gate_key,
+            f"[{color}]{raw_status}[/{color}]",
+            str(gate_info.get("approved_by") or "-"),
+            notes,
+        )
+    console.print(gates_table)
+
+    artifacts_table = Table(title="Artefatos Físicos em .reforge/")
+    artifacts_table.add_column("Artefato", style="cyan")
+    artifacts_table.add_column("Presente")
+    for rel_path, exists in artifacts_status.items():
+        mark = "[green]SIM[/green]" if exists else "[dim]NÃO[/dim]"
+        artifacts_table.add_row(rel_path, mark)
+    console.print(artifacts_table)
+
+
+@app.command("init")
+def init_cmd(
+    repo: Annotated[
+        Path,
+        typer.Option(
+            "--repo",
+            "-r",
+            help="Caminho do repositório legado alvo (leitura estritamente read-only).",
+        ),
+    ] = Path("."),
+    project: Annotated[
+        str | None,
+        typer.Option(
+            "--project",
+            "-p",
+            help="Nome lógico do projeto (padrão: nome do diretório do repositório).",
+        ),
+    ] = None,
+    write_inventory: Annotated[
+        bool,
+        typer.Option(
+            "--write-inventory",
+            help="Grava discovery/legacy-screens.yaml automaticamente dentro de .reforge/.",
+        ),
+    ] = False,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emite o resultado da inicialização em JSON."),
+    ] = False,
+) -> None:
+    """Inicializa .reforge/ de forma 100% isolada e read-only sobre o código legado."""
+    resolved_repo = repo.expanduser().resolve()
+    if not resolved_repo.exists() or not resolved_repo.is_dir():
+        err_console.print(f"[bold red]Erro:[/bold red] Repositório não encontrado: {repo}")
+        raise typer.Exit(code=1)
+
+    project_name = (project or resolved_repo.name).strip()
+    reforge_dir = resolved_repo / ".reforge"
+
+    # Cria exclusivamente subdiretórios dentro de .reforge/, nunca toca no código legado.
+    reforge_dir.mkdir(parents=True, exist_ok=True)
+    for rel_subdir in REFORGE_STANDARD_SUBDIRS:
+        (reforge_dir / rel_subdir).mkdir(parents=True, exist_ok=True)
+
+    try:
+        adapter_result = run_adapter(
+            repo_path=resolved_repo,
+            output_dir=reforge_dir,
+            write_inventory=write_inventory,
+        )
+    except (FileNotFoundError, KeyError, RuntimeError, ValueError) as exc:
+        err_console.print(f"[bold red]Erro ao detectar stack via SourceAdapter:[/bold red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    atlas_indexed = (resolved_repo / ".code-index").is_dir()
+    state = initialize_state(
+        reforge_dir=reforge_dir,
+        project=project_name,
+        repo_path=resolved_repo,
+        adapter_name=str(adapter_result["adapter"]),
+        atlas_indexed=atlas_indexed,
+    )
+
+    payload = {
+        "reforge_dir": str(reforge_dir),
+        "state": state,
+        "adapter_detection": adapter_result["detection"],
+        "screen_count": adapter_result["inventory"]["screen_count"],
+        "inventory_written_path": adapter_result.get("inventory_written_path"),
+    }
+
+    if as_json:
+        _emit_json(payload)
+        return
+
+    detection = adapter_result["detection"]
+    langs = ", ".join(detection.get("detected_languages") or []) or "nenhuma detectada"
+    atlas_status = (
+        "[green]Índice .code-index encontrado[/green]"
+        if atlas_indexed
+        else "[yellow]Sem .code-index (rode 'atlas-index --workspace .' para indexação completa)[/yellow]"
+    )
+    body = (
+        f"[bold]Projeto:[/bold] {project_name}\n"
+        f"[bold]Diretório isolado:[/bold] {reforge_dir}\n"
+        f"[bold]Adaptador selecionado:[/bold] {adapter_result['adapter']} "
+        f"(confiança {detection['confidence']:.2f})\n"
+        f"[bold]Linguagens detectadas:[/bold] {langs}\n"
+        f"[bold]CodeSteer Atlas:[/bold] {atlas_status}\n"
+        f"[bold]Telas inventariadas:[/bold] {adapter_result['inventory']['screen_count']}"
+    )
+    if adapter_result.get("inventory_written_path"):
+        body += f"\n[bold]Inventário gravado em:[/bold] {adapter_result['inventory_written_path']}"
+
+    console.print(Panel(body, title="CodeSteer Reforge Inicializado (Read-Only no Legado)", expand=False))
+    for warning in detection.get("warnings") or []:
+        console.print(f"[yellow]Aviso:[/yellow] {warning}")
+
+
+@app.command("adapt")
+def adapt_cmd(
+    repo: Annotated[
+        Path,
+        typer.Option(
+            "--repo",
+            "-r",
+            help="Caminho do repositório legado alvo (estritamente read-only).",
+        ),
+    ] = Path("."),
+    output: Annotated[
+        Path | None,
+        typer.Option(
+            "--output",
+            "-o",
+            help="Diretório de saída do Reforge (padrão: <repo>/.reforge quando gravar inventário).",
+        ),
+    ] = None,
+    adapter: Annotated[
+        str | None,
+        typer.Option(
+            "--adapter",
+            "-a",
+            help="Nome explícito do SourceAdapter (padrão: detecção automática).",
+        ),
+    ] = None,
+    write_inventory: Annotated[
+        bool,
+        typer.Option(
+            "--write-inventory",
+            help="Grava discovery/legacy-screens.yaml no diretório de saída (.reforge).",
+        ),
+    ] = False,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emite o resultado completo da execução em JSON."),
+    ] = False,
+) -> None:
+    """Detecta a stack do legado e extrai inventário de UI via SourceAdapter em modo read-only."""
+    resolved_repo = repo.expanduser().resolve()
+    effective_output = output
+    if effective_output is None and write_inventory:
+        effective_output = resolved_repo / ".reforge"
+
+    try:
+        result = run_adapter(
+            repo_path=resolved_repo,
+            output_dir=effective_output,
+            adapter_name=adapter,
+            write_inventory=write_inventory,
+        )
+    except (FileNotFoundError, KeyError, RuntimeError, ValueError) as exc:
+        err_console.print(f"[bold red]Erro ao executar SourceAdapter:[/bold red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    if as_json:
+        _emit_json(result)
+        return
+
+    detection = result["detection"]
+    inventory = result["inventory"]
+    langs = ", ".join(detection.get("detected_languages") or []) or "nenhuma detectada"
+    body = (
+        f"[bold]SourceAdapter:[/bold] {result['adapter']} (confiança {detection['confidence']:.2f})\n"
+        f"[bold]Repositório:[/bold] {result['repo_path']}\n"
+        f"[bold]Linguagens:[/bold] {langs}\n"
+        f"[bold]Staging obrigatório:[/bold] {'sim' if detection['requires_staging'] else 'não'}\n"
+        f"[bold]Telas inventariadas:[/bold] {inventory['screen_count']}"
+    )
+    if result.get("inventory_written_path"):
+        body += f"\n[bold]Inventário gravado em:[/bold] {result['inventory_written_path']}"
+
+    console.print(Panel(body, title="Resultado do SourceAdapter", expand=False))
+    for warning in detection.get("warnings") or []:
+        console.print(f"[yellow]Aviso:[/yellow] {warning}")
+
+
+@app.command("install")
+def install_cmd(
+    ide: Annotated[
+        str,
+        typer.Option(
+            "--ide",
+            help=f"IDE alvo: 'all' ou lista separada por vírgula ({', '.join(SUPPORTED_IDES)}).",
+        ),
+    ] = "all",
+    scope: Annotated[
+        str,
+        typer.Option(
+            "--scope",
+            help=f"Escopo de instalação dos symlinks: {', '.join(VALID_SCOPES)}.",
+        ),
+    ] = "project",
+    target: Annotated[
+        Path,
+        typer.Option(
+            "--target",
+            "-t",
+            help="Diretório raiz do projeto alvo (usado quando --scope project).",
+        ),
+    ] = Path("."),
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help="Simula a operação sem criar nem remover symlinks."),
+    ] = False,
+    uninstall: Annotated[
+        bool,
+        typer.Option(
+            "--uninstall",
+            help="Remove apenas symlinks gerenciados pelo CodeSteer Reforge (preserva arquivos reais).",
+        ),
+    ] = False,
+    force: Annotated[
+        bool,
+        typer.Option(
+            "--force",
+            help="Substitui arquivos ou symlinks externos conflitantes no destino.",
+        ),
+    ] = False,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emite o relatório estruturado da instalação em JSON."),
+    ] = False,
+) -> None:
+    """Distribui skills e subagentes de _reforge/ via symlinks para as IDEs suportadas."""
+    try:
+        report = install_reforge_assets(
+            ide=ide,
+            scope=scope,
+            target_root=target,
+            dry_run=dry_run,
+            uninstall=uninstall,
+            force=force,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        err_console.print(f"[bold red]Erro na instalação multi-IDE:[/bold red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    if as_json:
+        _emit_json(report.to_dict())
+        if report.has_conflicts:
+            raise typer.Exit(code=1)
+        return
+
+    mode_label = "DESINSTALAÇÃO" if uninstall else "INSTALAÇÃO"
+    if dry_run:
+        mode_label += " (DRY-RUN)"
+
+    summary_table = Table(title=f"Distribuição Multi-IDE — {mode_label}")
+    summary_table.add_column("Métrica", style="bold")
+    summary_table.add_column("Quantidade", justify="right")
+    summary_table.add_row("IDEs alvo", ", ".join(report.ides))
+    summary_table.add_row("Escopo", report.scope)
+    summary_table.add_row("Raiz de destino", str(report.target_root))
+    summary_table.add_row("Criados", f"[green]{len(report.created)}[/green]")
+    summary_table.add_row("Atualizados", f"[cyan]{len(report.updated)}[/cyan]")
+    summary_table.add_row("Ignorados (idempotentes)", f"[dim]{len(report.skipped)}[/dim]")
+    summary_table.add_row("Removidos", f"[yellow]{len(report.removed)}[/yellow]")
+    summary_table.add_row(
+        "Conflitos",
+        f"[bold red]{len(report.conflicts)}[/bold red]" if report.conflicts else "0",
+    )
+    console.print(summary_table)
+
+    if report.conflicts:
+        conflict_table = Table(title="Conflitos Detectados (não sobrescritos)")
+        conflict_table.add_column("IDE")
+        conflict_table.add_column("Destino")
+        conflict_table.add_column("Motivo")
+        for conflict in report.conflicts:
+            conflict_table.add_row(conflict.ide, str(conflict.destination), conflict.reason)
+        console.print(conflict_table)
+        raise typer.Exit(code=1)
+
+
+@app.command("check")
+def check_cmd(
+    target: Annotated[
+        Path | None,
+        typer.Argument(
+            help="Caminho do repositório legado ou diretório de artefatos Reforge.",
+        ),
+    ] = None,
+    repo: Annotated[
+        Path | None,
+        typer.Option(
+            "--repo",
+            "--root",
+            "-r",
+            help="Caminho alternativo do repositório ou diretório Reforge (compatível com --root).",
+        ),
+    ] = None,
+    phase: Annotated[
+        str,
+        typer.Option(
+            "--phase",
+            "-p",
+            help=f"Fase a validar: {', '.join(VALID_PHASES)}.",
+        ),
+    ] = "all",
+    strict_gaps: Annotated[
+        bool,
+        typer.Option(
+            "--strict-gaps",
+            help="Trata regras com confidence=GAP na fase discovery como erro bloqueante.",
+        ),
+    ] = False,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emite o relatório completo do ledger_check em JSON."),
+    ] = False,
+) -> None:
+    """Valida todos os artefatos YAML contra os JSON Schemas e as 5 invariantes de fechamento."""
+    chosen_target = target or repo or Path(".")
+    reforge_dir = resolve_reforge_dir(chosen_target)
+
+    try:
+        report = check_reforge_dir(
+            reforge_dir=reforge_dir,
+            phase=phase,
+            strict_gaps=strict_gaps,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        err_console.print(f"[bold red]Erro na validação do ledger:[/bold red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    if as_json:
+        _emit_json(report.to_dict())
+        raise typer.Exit(code=0 if report.passed else 1)
+
+    status_badge = "[bold green]PASS[/bold green]" if report.passed else "[bold red]FAIL[/bold red]"
+    summary = report.summary
+    panel_body = (
+        f"[bold]Diretório:[/bold] {reforge_dir}\n"
+        f"[bold]Fase:[/bold] {report.phase} | [bold]Status:[/bold] {status_badge}\n"
+        f"[bold]Regras:[/bold] {summary.get('rules_total', 0)} | "
+        f"[bold]Decisões:[/bold] {summary.get('decisions_total', 0)} | "
+        f"[bold]Workspaces:[/bold] {summary.get('workspaces_total', 0)} | "
+        f"[bold]Paridade:[/bold] {summary.get('parity_entries_total', 0)}\n"
+        f"[bold]Erros:[/bold] {len(report.errors)} | [bold]Avisos:[/bold] {len(report.warnings)}"
+    )
+    console.print(Panel(panel_body, title="Ledger Check — Rastreabilidade Fechada", expand=False))
+
+    if report.errors:
+        err_table = Table(title="Erros Bloqueantes")
+        err_table.add_column("Código", style="bold red")
+        err_table.add_column("Arquivo")
+        err_table.add_column("Mensagem")
+        for issue in report.errors:
+            loc = f"{issue.file} ({issue.path})" if issue.path else issue.file
+            err_table.add_row(issue.code, loc, issue.message)
+        console.print(err_table)
+
+    if report.warnings:
+        warn_table = Table(title="Avisos")
+        warn_table.add_column("Código", style="bold yellow")
+        warn_table.add_column("Arquivo")
+        warn_table.add_column("Mensagem")
+        for issue in report.warnings:
+            loc = f"{issue.file} ({issue.path})" if issue.path else issue.file
+            warn_table.add_row(issue.code, loc, issue.message)
+        console.print(warn_table)
+
+    raise typer.Exit(code=0 if report.passed else 1)
+
+
+@app.command("klm")
+def klm_cmd(
+    target: Annotated[
+        Path | None,
+        typer.Argument(
+            help="Caminho direto para klm-budget.yaml, diretório .reforge/ ou repositório.",
+        ),
+    ] = None,
+    file: Annotated[
+        Path | None,
+        typer.Option(
+            "--file",
+            "--repo",
+            "-f",
+            help="Caminho alternativo para klm-budget.yaml ou diretório Reforge.",
+        ),
+    ] = None,
+    fail_on_regression: Annotated[
+        bool,
+        typer.Option(
+            "--fail-on-regression",
+            help="Retorna código de saída 1 caso exista regressão de tempo em qualquer tarefa.",
+        ),
+    ] = False,
+    min_reduction: Annotated[
+        float,
+        typer.Option(
+            "--min-reduction",
+            help="Percentual mínimo de redução exigido no tempo total (padrão: 0.0).",
+        ),
+    ] = 0.0,
+    markdown: Annotated[
+        bool,
+        typer.Option("--markdown", help="Emite o relatório comparativo formatado em Markdown."),
+    ] = False,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emite o resultado completo de KLM-GOMS em JSON."),
+    ] = False,
+) -> None:
+    """Calcula o orçamento ergonômico KLM-GOMS comparando fluxo legado vs. novo workspace."""
+    chosen_target = target or file or Path(".")
+    klm_path = resolve_klm_budget_path(chosen_target)
+
+    try:
+        report = evaluate_klm_budget(klm_path=klm_path, min_reduction_pct=min_reduction)
+    except (FileNotFoundError, ValueError) as exc:
+        err_console.print(f"[bold red]Erro ao calcular KLM-GOMS:[/bold red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    if as_json:
+        _emit_json(report.to_dict())
+    elif markdown:
+        typer.echo(format_klm_markdown(report))
+    else:
+        table = Table(title=f"Orçamento KLM-GOMS — {report.workspace_id}")
+        table.add_column("Tarefa", style="bold")
+        table.add_column("Legado (s)", justify="right")
+        table.add_column("Alvo (s)", justify="right")
+        table.add_column("Redução (%)", justify="right")
+        table.add_column("Trocas Tela", justify="center")
+        table.add_column("Homing (H)", justify="center")
+        table.add_column("Status")
+
+        for task in report.tasks:
+            if task.is_regression:
+                status_str = "[bold red]REGRESSÃO[/bold red]"
+            elif task.meets_recommended_target:
+                status_str = "[bold green]PASS (>=30%)[/bold green]"
+            else:
+                status_str = "[yellow]WARN (<30%)[/yellow]"
+            table.add_row(
+                f"{task.task_id}: {task.name}",
+                f"{task.legacy_time_sec:.2f}",
+                f"{task.target_time_sec:.2f}",
+                f"{task.time_reduction_pct:.2f}%",
+                f"{task.legacy_screen_switches} → {task.target_screen_switches}",
+                f"{task.legacy_homing} → {task.target_homing}",
+                status_str,
+            )
+
+        total_status = (
+            "[bold red]REGRESSÃO[/bold red]"
+            if report.has_regression
+            else (
+                "[bold green]META ATINGIDA (>=30%)[/bold green]"
+                if report.meets_recommended_target
+                else "[yellow]SEM REGRESSÃO (<30%)[/yellow]"
+            )
+        )
+        table.add_row(
+            "[bold]TOTAL[/bold]",
+            f"[bold]{report.total_legacy_time_sec:.2f}[/bold]",
+            f"[bold]{report.total_target_time_sec:.2f}[/bold]",
+            f"[bold]{report.total_time_reduction_pct:.2f}%[/bold]",
+            f"[bold]{report.total_legacy_screen_switches} → {report.total_target_screen_switches}[/bold]",
+            f"[bold]{report.total_legacy_homing} → {report.total_target_homing}[/bold]",
+            total_status,
+        )
+        console.print(table)
+
+    failed = (fail_on_regression and report.has_regression) or (not report.meets_min_reduction)
+    raise typer.Exit(code=1 if failed else 0)
+
+
+@app.command("gate")
+def gate_cmd(
+    gate_name: Annotated[
+        str,
+        typer.Argument(help=f"Identificador do gate HITL: {', '.join(GATES)}."),
+    ],
+    approved_by: Annotated[
+        str,
+        typer.Option(
+            "--approved-by",
+            help="Nome ou identificador do revisor humano responsável pela decisão.",
+        ),
+    ],
+    repo: Annotated[
+        Path,
+        typer.Option(
+            "--repo",
+            "-r",
+            help="Caminho do repositório legado ou diretório .reforge/.",
+        ),
+    ] = Path("."),
+    notes: Annotated[
+        str,
+        typer.Option("--notes", help="Observações ou justificativa da decisão do gate."),
+    ] = "",
+    reject: Annotated[
+        bool,
+        typer.Option("--reject", help="Registra rejeição em vez de aprovação do gate."),
+    ] = False,
+    slice_id: Annotated[
+        str | None,
+        typer.Option(
+            "--slice",
+            help="Identificador da fatia entregue (obrigatório para gate_3).",
+        ),
+    ] = None,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emite o estado atualizado em formato JSON."),
+    ] = False,
+) -> None:
+    """Registra aprovação ou rejeição humana de um Gate HITL após validar pré-condições físicas."""
+    reforge_dir = resolve_reforge_dir(repo)
+
+    try:
+        state = record_gate_approval(
+            reforge_dir=reforge_dir,
+            gate=gate_name,
+            approved_by=approved_by,
+            notes=notes,
+            approved=not reject,
+            slice_id=slice_id,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        err_console.print(f"[bold red]Erro ao registrar decisão de gate:[/bold red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    if as_json:
+        _emit_json(state)
+        return
+
+    decision = "[bold red]REJEITADO[/bold red]" if reject else "[bold green]APROVADO[/bold green]"
+    extra = f"\n[bold]Fatia:[/bold] {slice_id}" if slice_id else ""
+    console.print(
+        Panel(
+            f"[bold]Gate:[/bold] {gate_name}\n"
+            f"[bold]Decisão:[/bold] {decision}\n"
+            f"[bold]Responsável:[/bold] {approved_by}{extra}\n"
+            f"[bold]Observações:[/bold] {notes or '-'}",
+            title="Decisão HITL Registrada em .reforge/state.json",
+            expand=False,
+        )
+    )
+
+
+@app.command("advance")
+def advance_cmd(
+    phase: Annotated[
+        str,
+        typer.Argument(help=f"Fase alvo para transição: {', '.join(PHASES)}."),
+    ],
+    repo: Annotated[
+        Path,
+        typer.Option(
+            "--repo",
+            "-r",
+            help="Caminho do repositório legado ou diretório .reforge/.",
+        ),
+    ] = Path("."),
+    actor: Annotated[
+        str,
+        typer.Option("--actor", help="Identificador do agente ou operador que solicita o avanço."),
+    ] = "reforge-orchestrator",
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emite o estado atualizado em JSON."),
+    ] = False,
+) -> None:
+    """Avança a fase da máquina de estados em .reforge/state.json validando pré-condições."""
+    reforge_dir = resolve_reforge_dir(repo)
+
+    try:
+        state = advance_phase(
+            reforge_dir=reforge_dir,
+            target_phase=phase,
+            actor=actor,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        err_console.print(f"[bold red]Transição de fase bloqueada:[/bold red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    if as_json:
+        _emit_json(state)
+        return
+
+    console.print(
+        Panel(
+            f"[bold]Nova fase ativa:[/bold] [cyan]{state['current_phase']}[/cyan]\n"
+            f"[bold]Ator:[/bold] {actor}\n"
+            f"[bold]Atualizado em:[/bold] {state.get('updated_at', '-')}",
+            title="Fase Avançada com Sucesso",
+            expand=False,
+        )
+    )
+
+
+@app.command("export-squad")
+def export_squad_cmd(
+    slice_slug: Annotated[
+        str,
+        typer.Option(
+            "--slice",
+            "-s",
+            help="Slug da Thin Slice a exportar (ex.: 001-order-release).",
+        ),
+    ],
+    target: Annotated[
+        Path,
+        typer.Option(
+            "--target",
+            "-t",
+            help="Diretório raiz do projeto alvo onde .memory-bank/ será populado.",
+        ),
+    ],
+    repo: Annotated[
+        Path,
+        typer.Option(
+            "--repo",
+            "-r",
+            help="Caminho do repositório legado ou diretamente do diretório de artefatos Reforge.",
+        ),
+    ] = Path("."),
+    force: Annotated[
+        bool,
+        typer.Option(
+            "--force",
+            help="Ignora bloqueios de pré-condição (Gate 2 / ledger_check / juízes) registrando avisos explícitos.",
+        ),
+    ] = False,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emite o relatório da exportação em formato JSON."),
+    ] = False,
+) -> None:
+    """Exporta uma Thin Slice validada diretamente para .memory-bank/ do CodeSteer Squad AI."""
+    reforge_dir = resolve_reforge_dir(repo)
+
+    try:
+        report = export_slice_to_squad(
+            reforge_dir=reforge_dir,
+            slice_slug=slice_slug,
+            target_project=target,
+            force=force,
+        )
+    except (ExportPreconditionError, FileNotFoundError, ValueError) as exc:
+        if as_json:
+            payload: dict[str, Any] = {"exported": False, "error": str(exc)}
+            if isinstance(exc, ExportPreconditionError):
+                payload["violations"] = exc.violations
+            _emit_json(payload)
+        else:
+            err_console.print(f"[bold red]Exportação bloqueada:[/bold red]\n{exc}")
+        raise typer.Exit(code=1) from exc
+
+    if as_json:
+        _emit_json(report.to_dict())
+        return
+
+    body = (
+        f"[bold]Fatia exportada:[/bold] [cyan]{report.slice_slug}[/cyan]\n"
+        f"[bold]Destino .memory-bank/:[/bold] {report.target_memory_bank}\n"
+        f"[bold]Arquivos gerados:[/bold] {len(report.written_files)}"
+    )
+    console.print(Panel(body, title="Handoff Concluído → CodeSteer Squad AI", expand=False))
+
+    files_table = Table(title="Artefatos Gravados em .memory-bank/")
+    files_table.add_column("Caminho Relativo", style="green")
+    for path in report.written_files:
+        try:
+            rel_label = f".memory-bank/{path.relative_to(report.target_memory_bank).as_posix()}"
+        except ValueError:
+            rel_label = str(path)
+        files_table.add_row(rel_label)
+    console.print(files_table)
+
+    for warning in report.warnings:
+        console.print(f"[yellow]Aviso:[/yellow] {warning}")
+
+    console.print(
+        "\n[bold]Próximo passo no projeto alvo (CodeSteer Squad AI):[/bold]\n"
+        f"  1. Criar worktree isolado para [cyan]{report.slice_slug}[/cyan] e rodar "
+        "[cyan]atlas-index --workspace .[/cyan]\n"
+        f"  2. Acionar [cyan]$squad-codesteer[/cyan] apontando para "
+        f"[cyan].memory-bank/specs/{report.slice_slug}/[/cyan]"
+    )
+
+
+@app.command("eval")
+def eval_cmd(
+    evals_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--evals-dir",
+            help="Diretório customizado de casos de calibração (padrão: evals/ do repositório).",
+        ),
+    ] = None,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emite o relatório completo da suíte de calibração em JSON."),
+    ] = False,
+) -> None:
+    """Executa a suíte determinística de calibração adversarial (evals/cases/*)."""
+    try:
+        report = run_eval_suite(evals_dir=evals_dir)
+    except (FileNotFoundError, ValueError) as exc:
+        err_console.print(f"[bold red]Erro ao executar suíte de avaliação:[/bold red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    if as_json:
+        _emit_json(report.to_dict())
+        raise typer.Exit(code=0 if report.passed else 1)
+
+    table = Table(title="Suíte de Calibração Determinística — CodeSteer Reforge")
+    table.add_column("Caso", style="bold")
+    table.add_column("Esperado", justify="center")
+    table.add_column("Obtido", justify="center")
+    table.add_column("Detectores Esperados")
+    table.add_column("Detectores Disparados")
+    table.add_column("Resultado", justify="center")
+
+    for result in report.results:
+        status_cell = "[bold green]PASS[/bold green]" if result.passed else "[bold red]FAIL[/bold red]"
+        expected_det = ", ".join(result.expected_detectors) or "-"
+        triggered_det = ", ".join(result.triggered_detectors) or "-"
+        table.add_row(
+            result.case_id,
+            result.expected_verdict,
+            result.actual_verdict,
+            expected_det,
+            triggered_det,
+            status_cell,
+        )
+
+    console.print(table)
+    summary_color = "green" if report.passed else "red"
+    console.print(
+        f"\n[bold {summary_color}]Resumo da calibração:[/bold {summary_color}] "
+        f"{report.passed_cases}/{report.total_cases} casos aprovados "
+        f"(falhas: {report.failed_cases})."
+    )
+
+    if not report.passed:
+        for result in report.results:
+            if not result.passed:
+                err_console.print(
+                    f"[red]- Falha em {result.case_id}:[/red] esperado={result.expected_verdict}, "
+                    f"obtido={result.actual_verdict}, detectores ausentes={result.missing_detectors}"
+                )
+
+    raise typer.Exit(code=0 if report.passed else 1)
+
+
+if __name__ == "__main__":
+    app()

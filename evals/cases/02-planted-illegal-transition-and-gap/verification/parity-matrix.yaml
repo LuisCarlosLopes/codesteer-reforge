@@ -1,0 +1,23 @@
+version: 1
+coverage:
+  - rule_id: BR-001
+    verdict: PRESERVE
+    oracle_type: domain_characterization_and_invariant
+    feature_file: "verification/parity-tests/01-credit-control.feature"
+    scenarios:
+      - "Bloquear operador comum acima do limite"
+
+  - rule_id: BR-002
+    verdict: EVOLVE
+    oracle_type: outcome_parity_with_divergence
+    intended_divergence_id: DIV-001
+    feature_file: "verification/parity-tests/01-credit-control.feature"
+    scenarios:
+      - "Exibir inadimplencia > 15 dias no workspace"
+
+  - rule_id: BR-004
+    verdict: PRESERVE
+    oracle_type: state_machine_property
+    feature_file: "verification/parity-tests/01-credit-control.feature"
+    scenarios:
+      - "Impedir emissao de fatura sem aprovacao previa"

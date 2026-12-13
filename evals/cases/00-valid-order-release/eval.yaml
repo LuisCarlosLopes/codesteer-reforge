@@ -1,0 +1,6 @@
+version: 1
+case_id: "00-valid-order-release"
+expected_verdict: PASS
+expected_detectors: []
+description: "Caso valido completo baseado na consolidacao de 6 telas + SH-001 em WS-001. Deve passar em todos os schemas, no ledger_check (100% fechado), no klm_calc (-81.8%) e nos juizes chesterton-sentinel e ux-ergonomics-judge sem falsos bloqueios."
+planted_defects: []

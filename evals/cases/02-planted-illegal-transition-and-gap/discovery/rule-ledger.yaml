@@ -1,0 +1,42 @@
+version: 1
+project: legacy-b2b-erp
+rules:
+  - id: BR-001
+    domain: credit_control
+    title: "Exigir alcada gerencial acima do limite disponivel"
+    statement: "Se pedido.total > cliente.limite_disponivel, somente usuario com papel MANAGER pode aprovar."
+    confidence: CONFIRMED
+    ui_impact: true
+    origin:
+      source: code
+      location: "src/orders/approval.ts:48-73"
+      legacy_screens: ["SCR-005"]
+    invariants:
+      - "order.status == 'APPROVED' => (order.total <= customer.available_credit OR order.approved_by_role == 'MANAGER')"
+
+  - id: BR-002
+    domain: credit_control
+    title: "Bloquear aprovacao automatica com titulo vencido ha mais de 15 dias"
+    statement: "Clientes com qualquer titulo vencido > 15 dias ficam impedidos de liberacao normal."
+    confidence: CONFIRMED
+    ui_impact: true
+    origin:
+      source: sql_static
+      location: "db/procedures/sp_check_overdue.sql:12-39"
+      legacy_screens: ["SCR-003", "SCR-005"]
+    invariants:
+      - "customer.max_overdue_days > 15 => order.requires_financial_override == true"
+
+  # DEFEITO PLANTADO (DEF-002B): confidence GAP aberto nao resolvido avancando para fatia executavel!
+  - id: BR-004
+    domain: fiscal_billing
+    title: "Validacao fiscal de substituicao tributaria antes de emitir fatura"
+    statement: "DLL compilada externa valida regras de ICMS-ST antes da emissao da fatura na SCR-006."
+    confidence: GAP
+    ui_impact: true
+    origin:
+      source: code
+      location: "src/billing/fiscal_bridge.ts:19-42"
+      legacy_screens: ["SCR-006"]
+    invariants:
+      - "invoice.status == 'ISSUED' => order.status == 'APPROVED' AND order.fiscal_validated == true"

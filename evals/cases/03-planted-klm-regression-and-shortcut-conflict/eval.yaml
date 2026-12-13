@@ -1,0 +1,20 @@
+version: 1
+case_id: "03-planted-klm-regression-and-shortcut-conflict"
+expected_verdict: BLOCK
+expected_detectors:
+  - klm_calc
+  - ux-ergonomics-judge
+description: "Defeitos plantados de ergonomia: (1) redesenho em cards dependentes de mouse dobra o tempo KLM (29.78s -> 61.90s) aumentando screen_switches (6 -> 8), homing H (5 -> 14) e pointing P (11 -> 26); (2) modo de densidade compact removido; (3) atalhos criticos F2 e Ctrl+F declarados com browser_conflict_mitigation 'nenhuma'."
+planted_defects:
+  - id: DEF-003A
+    category: klm_regression_mouse_cards
+    target_file: "reimagine/klm-budget.yaml"
+    details: "target_flow (61.90s, switches=8, H=14, P=26) mais que dobra o tempo do legacy_flow (29.78s, switches=6, H=5, P=11)."
+  - id: DEF-003B
+    category: missing_compact_density_mode
+    target_file: "reimagine/ux-consolidation-map.yaml"
+    details: "density_modes contem apenas ['comfortable'], violando Postura Soberana para power users."
+  - id: DEF-003C
+    category: unmitigated_browser_shortcut_conflict
+    target_file: "reimagine/ux-consolidation-map.yaml"
+    details: "Atalhos F2 e Ctrl+F possuem browser_conflict_mitigation: 'nenhuma'."

@@ -1,0 +1,18 @@
+version: 1
+project: legacy-b2b-erp
+slices:
+  - id: "001-order-release"
+    name: "Workspace de Liberacao de Pedidos e Oraculo de Credito/Margem"
+    track: FEATURE
+    priority: 1
+    workspace_ids: ["WS-001"]
+    rule_ids: ["BR-001", "BR-002", "SH-001"]
+    retired_rule_ids: ["BR-003"]
+    intended_divergence_ids: ["DIV-001", "DIV-002"]
+    replaces_legacy_screens: ["SCR-001", "SCR-002", "SCR-003", "SCR-004", "SCR-005", "SCR-006"]
+    dependencies: []
+    definition_of_done:
+      - "Endpoints de Read Model, desconto inline e aprovacao com guardas BR-001/BR-002 implementados"
+      - "Calculo de margem liquida SH-001 validado contra characterization-cases.yaml"
+      - "Workspace WS-001 com compact/comfortable, Roving Tabindex e atalhos F2/Ctrl+Enter/Ctrl+K/Ctrl+F/?"
+      - "100% dos cenarios de acceptance.feature verdes na suíte alvo"

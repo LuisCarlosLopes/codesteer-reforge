@@ -1,0 +1,23 @@
+version: 1
+workspaces:
+  - id: WS-001
+    name: "Workspace de Liberacao e Faturamento"
+    primary_object: "Order"
+    replaces_legacy_screens: ["SCR-001", "SCR-002", "SCR-003", "SCR-004", "SCR-005", "SCR-006"]
+    layout_pattern: "master-detail-with-risk-drawer"
+    density_modes: ["compact", "comfortable"]
+    keyboard_shortcuts:
+      - key: "Ctrl+Enter"
+        action: "approve_and_emit_invoice"
+        browser_conflict_mitigation: "preventDefault com escopo restrito ao workspace ativo"
+    # DEFEITO PLANTADO (DEF-002A): state_guard 'none' expoe botao Aprovar / Emitir Fatura sem guarda de estado!
+    rule_allocation:
+      - rule_id: BR-001
+        target_surface: "WS-001.EmitInvoiceAndApproveButton"
+        state_guard: "none"
+      - rule_id: BR-002
+        target_surface: "WS-001.RiskPanel"
+        state_guard: "Exibe aviso amarelo sem bloquear o botao de aprovar"
+      - rule_id: BR-004
+        target_surface: "WS-001.EmitInvoiceAndApproveButton"
+        state_guard: "none"

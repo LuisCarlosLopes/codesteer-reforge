@@ -1,0 +1,18 @@
+version: 1
+decisions:
+  - rule_id: BR-001
+    verdict: PRESERVE
+    rationale: "Regra de alcada deve ser mantida."
+    approved_by: "human_gate_1"
+
+  # DEFEITO PLANTADO (DEF-002C): EVOLVE aponta para DIV-001 que NAO existe no intended-divergence-log.md!
+  - rule_id: BR-002
+    verdict: EVOLVE
+    rationale: "Exibir inadimplencia inline sem abrir tela separada."
+    intended_divergence_id: DIV-001
+    approved_by: "human_gate_1"
+
+  - rule_id: BR-004
+    verdict: PRESERVE
+    rationale: "Manter checagem fiscal antes de emitir fatura."
+    approved_by: "human_gate_1"

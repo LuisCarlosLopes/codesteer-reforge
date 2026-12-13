@@ -1,0 +1,24 @@
+version: 1
+coverage:
+  - rule_id: BR-001
+    verdict: PRESERVE
+    oracle_type: domain_characterization_and_invariant
+    feature_file: "verification/parity-tests/01-credit-control.feature"
+    scenarios:
+      - "Bloquear operador comum acima do limite"
+
+  - rule_id: BR-002
+    verdict: EVOLVE
+    oracle_type: outcome_parity_with_divergence
+    intended_divergence_id: DIV-001
+    feature_file: "verification/parity-tests/01-credit-control.feature"
+    scenarios:
+      - "Exibir inadimplencia > 15 dias no workspace e exigir justificativa"
+
+  - rule_id: SH-001
+    verdict: ABSORB_SHADOW
+    oracle_type: domain_calculation_parity
+    intended_divergence_id: DIV-002
+    feature_file: "verification/parity-tests/02-margin-absorption.feature"
+    scenarios:
+      - "Calcular margem liquida identica a planilha de referencia"

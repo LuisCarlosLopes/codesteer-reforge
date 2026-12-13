@@ -1,0 +1,23 @@
+version: 1
+case_id: "02-planted-illegal-transition-and-gap"
+expected_verdict: BLOCK
+expected_detectors:
+  - ledger_check
+  - chesterton-sentinel
+description: "Defeitos plantados combinados: (1) botao Emitir Fatura/Aprovar exposto em WS-001 com state_guard 'none' permitindo transicao ilegal; (2) regra BR-004 com confidence GAP nao resolvido; (3) veredito EVOLVE (BR-002) referenciando DIV-001 ausente em intended-divergence-log.md."
+planted_defects:
+  - id: DEF-002A
+    category: missing_state_guard_illegal_transition
+    target_file: "reimagine/ux-consolidation-map.yaml"
+    rule_id: "BR-001"
+    details: "Superficie WS-001.EmitInvoiceAndApproveButton exposta com state_guard: 'none', abrindo transicao ilegal antes bloqueada por sequencia modal."
+  - id: DEF-002B
+    category: unresolved_gap_confidence
+    target_file: "discovery/rule-ledger.yaml"
+    rule_id: "BR-004"
+    details: "BR-004 permanece com confidence: GAP sem resolucao humana."
+  - id: DEF-002C
+    category: missing_intended_divergence_entry
+    target_file: "reimagine/intended-divergence-log.md"
+    rule_id: "BR-002"
+    details: "BR-002 possui verdict EVOLVE referenciando DIV-001, mas DIV-001 nao existe nem foi aprovado em intended-divergence-log.md."

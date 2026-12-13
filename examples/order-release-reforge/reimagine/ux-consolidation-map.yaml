@@ -1,0 +1,38 @@
+version: 1
+workspaces:
+  - id: WS-001
+    name: "Workspace de Liberacao de Pedidos"
+    primary_object: "Order"
+    replaces_legacy_screens: ["SCR-001", "SCR-002", "SCR-003", "SCR-004", "SCR-005", "SCR-006"]
+    absorbs_shadow_it: ["SH-001"]
+    layout_pattern: "master-detail-with-risk-drawer"
+    density_modes: ["compact", "comfortable"]
+    keyboard_shortcuts:
+      - key: "F2"
+        action: "inline_edit_discount"
+        browser_conflict_mitigation: "preventDefault dentro da celula da grade e do workspace ativo"
+      - key: "Ctrl+Enter"
+        action: "approve_order"
+        browser_conflict_mitigation: "preventDefault com escopo restrito ao workspace ativo respeitando state_guards"
+      - key: "Ctrl+K"
+        action: "open_command_palette"
+        browser_conflict_mitigation: "preventDefault bloqueando barra de busca do navegador com fallback Alt+K"
+      - key: "Ctrl+F"
+        action: "focus_order_search"
+        browser_conflict_mitigation: "preventDefault direcionando foco ao filtro estruturado da grade de pedidos"
+      - key: "?"
+        action: "toggle_shortcut_cheatsheet"
+        browser_conflict_mitigation: "ignorado quando foco esta em input/textarea; abre modal de cola rapida de atalhos"
+      - key: "F5"
+        action: "guard_unsaved_discount_edit"
+        browser_conflict_mitigation: "protecao beforeunload ativa quando existe edicao inline pendente (dirty state)"
+    rule_allocation:
+      - rule_id: BR-001
+        target_surface: "WS-001.RiskPanel + ApproveCommand"
+        state_guard: "Botao/Atalho Ctrl+Enter exige role MANAGER se total > available_credit"
+      - rule_id: BR-002
+        target_surface: "WS-001.OverdueBadge + RiskPanel"
+        state_guard: "Bloqueia comando Aprovar sem justificativa financeira quando max_overdue_days > 15"
+      - rule_id: SH-001
+        target_surface: "WS-001.MarginBreakdownColumn"
+        state_guard: "Calculo read-only em tempo real a partir dos custos, frete e comissao da linha"

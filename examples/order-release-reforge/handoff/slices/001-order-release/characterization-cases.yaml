@@ -1,0 +1,123 @@
+version: 1
+slice_id: "001-order-release"
+cases:
+  - id: CHAR-001
+    rule_id: BR-001
+    description: "Fronteira exata: net_total == available_credit permite aprovacao por ANALYST"
+    initial_state:
+      order_status: PENDING_RELEASE
+      net_total: 15000.00
+      available_credit: 15000.00
+      max_overdue_days: 0
+    command:
+      type: ApproveOrder
+      actor_role: ANALYST
+      financial_override_reason: null
+    expected:
+      allowed: true
+      final_status: APPROVED
+      approved_by_role: ANALYST
+      error_code: null
+      events: ["OrderApproved"]
+
+  - id: CHAR-002
+    rule_id: BR-001
+    description: "Um centavo acima do limite exige papel MANAGER"
+    initial_state:
+      order_status: PENDING_RELEASE
+      net_total: 15000.01
+      available_credit: 15000.00
+      max_overdue_days: 0
+    command:
+      type: ApproveOrder
+      actor_role: ANALYST
+      financial_override_reason: null
+    expected:
+      allowed: false
+      final_status: PENDING_RELEASE
+      approved_by_role: null
+      error_code: ERR_MANAGER_APPROVAL_REQUIRED
+      events: []
+
+  - id: CHAR-003
+    rule_id: BR-001
+    description: "MANAGER aprova pedido acima do limite disponivel"
+    initial_state:
+      order_status: PENDING_RELEASE
+      net_total: 28500.00
+      available_credit: 20000.00
+      max_overdue_days: 0
+    command:
+      type: ApproveOrder
+      actor_role: MANAGER
+      financial_override_reason: null
+    expected:
+      allowed: true
+      final_status: APPROVED
+      approved_by_role: MANAGER
+      error_code: null
+      events: ["OrderApproved"]
+
+  - id: CHAR-004
+    rule_id: BR-002
+    description: "Fronteira exata: max_overdue_days == 15 nao exige justificativa financeira"
+    initial_state:
+      order_status: PENDING_RELEASE
+      net_total: 12000.00
+      available_credit: 50000.00
+      max_overdue_days: 15
+    command:
+      type: ApproveOrder
+      actor_role: ANALYST
+      financial_override_reason: null
+    expected:
+      allowed: true
+      final_status: APPROVED
+      requires_financial_override: false
+      error_code: null
+      events: ["OrderApproved"]
+
+  - id: CHAR-005
+    rule_id: BR-002
+    description: "max_overdue_days == 16 bloqueia sem justificativa valida (>= 10 caracteres)"
+    initial_state:
+      order_status: PENDING_RELEASE
+      net_total: 12000.00
+      available_credit: 50000.00
+      max_overdue_days: 16
+    command:
+      type: ApproveOrder
+      actor_role: ANALYST
+      financial_override_reason: "ok"
+    expected:
+      allowed: false
+      final_status: PENDING_RELEASE
+      requires_financial_override: true
+      error_code: ERR_FINANCIAL_OVERRIDE_REQUIRED
+      events: []
+
+  - id: CHAR-006
+    rule_id: SH-001
+    description: "Formula de margem liquida identica a planilha comercial de referencia"
+    input:
+      gross_total: 20000.00
+      discount_pct: 5.00
+      net_total: 19000.00
+      cost_total: 12200.00
+      freight: 850.00
+      commission: 950.00
+    expected:
+      net_margin_pct: 26.32
+
+  - id: CHAR-007
+    rule_id: SH-001
+    description: "Recalculo de margem liquida apos editar desconto para 10% (F2)"
+    input:
+      gross_total: 20000.00
+      discount_pct: 10.00
+      net_total: 18000.00
+      cost_total: 12200.00
+      freight: 850.00
+      commission: 900.00
+    expected:
+      net_margin_pct: 22.50
