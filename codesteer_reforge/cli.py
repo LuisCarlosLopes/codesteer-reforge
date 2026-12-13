@@ -21,6 +21,7 @@ from codesteer_reforge.paths import (
     validate_module_slug,
 )
 from codesteer_reforge.squad_exporter import ExportPreconditionError, export_slice_to_squad
+from scripts._platform import configure_utf8_stdio
 from scripts.adapter_runner import run_adapter
 from scripts.klm_calc import evaluate_klm_budget, format_klm_markdown
 from scripts.ledger_check import VALID_PHASES, check_reforge_dir
@@ -178,6 +179,7 @@ def main_callback(
     ] = False,
 ) -> None:
     """Ponto de entrada raiz da CLI do CodeSteer Reforge."""
+    configure_utf8_stdio()
     _ = version
 
 
@@ -587,12 +589,19 @@ def install_cmd(
             help="Substitui arquivos ou symlinks externos conflitantes no destino.",
         ),
     ] = False,
+    copy_mode: Annotated[
+        bool,
+        typer.Option(
+            "--copy",
+            help="Usa cópias gerenciadas (rastreadas por SHA-256) em vez de symlinks (também ativado automaticamente no Windows sem privilégio de symlink).",
+        ),
+    ] = False,
     as_json: Annotated[
         bool,
         typer.Option("--json", help="Emite o relatório estruturado da instalação em JSON."),
     ] = False,
 ) -> None:
-    """Distribui skills e subagentes de .reforge/ para as IDEs/harnesses suportados (symlinks + TOML no Codex)."""
+    """Distribui skills e subagentes de .reforge/ para as IDEs/harnesses suportados (symlinks/cópia gerenciada + TOML no Codex)."""
     try:
         report = install_reforge_assets(
             ide=ide,
@@ -601,6 +610,7 @@ def install_cmd(
             dry_run=dry_run,
             uninstall=uninstall,
             force=force,
+            copy_mode=copy_mode,
         )
     except (FileNotFoundError, ValueError) as exc:
         err_console.print(f"[bold red]Erro na instalação multi-IDE:[/bold red] {exc}")

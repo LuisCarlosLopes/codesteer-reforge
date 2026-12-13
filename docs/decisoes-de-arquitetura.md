@@ -69,8 +69,8 @@ Registro das decisões estruturantes que governam o desenho e a implementação 
 
 ---
 
-## ADR-007 — Empacotamento Python/`uv`/Typer e Distribuição Canônica `.reforge/`
+## ADR-007 — Empacotamento Python/`uv`/Typer, Portabilidade Linux/Windows/macOS e Distribuição Canônica `.reforge/`
 - **Status:** Aceito
-- **Contexto:** Manter coerência operacional com o restante do ecossistema CodeSteer no macOS e em múltiplas IDEs (Cursor, Claude Code, Antigravity, Copilot, Kiro).
-- **Decisão:** Desenvolver o Reforge em Python 3.11+ com `uv` + `Typer` + `PyYAML` + `jsonschema` + `pytest`, mantendo skills/agentes canônicos em `.reforge/` e distribuindo via symlinks na CLI (`codesteer-reforge install`).
-- **Consequências:** Instalação uniforme, zero divergência de conteúdo entre IDEs e validação determinística local sem custos extras de runtime.
+- **Contexto:** Manter coerência operacional com o restante do ecossistema CodeSteer em **Linux**, **Windows** e **macOS** e em múltiplas IDEs (Cursor, Claude Code, Antigravity, Copilot, Kiro e Codex).
+- **Decisão:** Desenvolver o Reforge em Python 3.11+ puro com `uv` + `Typer` + `PyYAML` + `jsonschema` + `pytest`, mantendo skills/agentes canônicos em `.reforge/` e distribuindo pela CLI (`codesteer-reforge install`) via symlinks (com fallback automático para cópia gerenciada rastreada por SHA-256 quando o Windows não conceder privilégio de symlink) e arquivos TOML gerenciados no Codex.
+- **Consequências:** Instalação uniforme e determinística em Linux, Windows e macOS, zero dependência de shell POSIX nos scripts, zero divergência de conteúdo entre IDEs e validação local sem custos extras de runtime.

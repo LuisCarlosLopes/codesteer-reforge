@@ -18,6 +18,7 @@ if __package__ in {None, ""}:
 
 from adapters.base import build_unreadable_binary_gap_rules, to_legacy_screens_dict
 from adapters.registry import AdapterRegistry, create_default_registry
+from scripts._platform import configure_utf8_stdio, resolve_user_path
 
 
 def run_adapter(
@@ -28,7 +29,7 @@ def run_adapter(
     registry: AdapterRegistry | None = None,
 ) -> dict[str, Any]:
     """Executa detecção, pré-processamento seguro e extração de inventário UI via SourceAdapter."""
-    resolved_repo = repo_path.resolve()
+    resolved_repo = resolve_user_path(repo_path)
     if not resolved_repo.exists() or not resolved_repo.is_dir():
         raise FileNotFoundError(
             f"Diretório do repositório legado não encontrado: {repo_path}"
@@ -41,7 +42,7 @@ def run_adapter(
     else:
         adapter, detection = active_registry.detect_best(resolved_repo)
 
-    resolved_output = output_dir.resolve() if output_dir is not None else None
+    resolved_output = resolve_user_path(output_dir) if output_dir is not None else None
 
     if detection.requires_staging:
         if resolved_output is None:
@@ -81,6 +82,7 @@ def run_adapter(
         target_path.write_text(
             yaml.safe_dump(inventory, sort_keys=False, allow_unicode=True),
             encoding="utf-8",
+            newline="\n",
         )
         inventory_written_path = str(target_path)
 
@@ -97,6 +99,7 @@ def run_adapter(
             gap_path.write_text(
                 yaml.safe_dump(gap_payload, sort_keys=False, allow_unicode=True),
                 encoding="utf-8",
+                newline="\n",
             )
             gap_alerts_written_path = str(gap_path)
 
@@ -178,6 +181,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     """Ponto de entrada CLI do executor de Source Adapters."""
+    configure_utf8_stdio()
     parser = _build_arg_parser()
     args = parser.parse_args(argv)
 

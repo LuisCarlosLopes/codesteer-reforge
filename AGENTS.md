@@ -15,13 +15,13 @@ O **CodeSteer Reforge** é um framework de engenharia reversa, reimaginação de
 
 ## 2. Stack e Convenções de Engenharia
 
-- **Ambiente alvo:** macOS e Linux, **Python 3.11+**, gerenciado com **`uv`**.
+- **Ambiente alvo:** Linux, Windows e macOS, **Python 3.11+**, gerenciado com **`uv`**.
 - **Dependências principais planejadas:** `typer`, `pyyaml`, `jsonschema`, `pytest`.
-- **Estrutura de distribuição multi-IDE:** seguindo o padrão do ecossistema, as skills e subagentes canônicos são mantidos em `.reforge/` e distribuídos pela CLI (`codesteer-reforge install`) para Cursor, Claude Code, Antigravity, GitHub Copilot, Kiro e Codex (symlinks para skills + subagentes TOML no Codex).
+- **Estrutura de distribuição multi-IDE:** seguindo o padrão do ecossistema, as skills e subagentes canônicos são mantidos em `.reforge/` e distribuídos pela CLI (`codesteer-reforge install`) para Cursor, Claude Code, Antigravity, GitHub Copilot, Kiro e Codex (symlinks para skills com fallback automático para cópia gerenciada no Windows sem privilégio de symlink + subagentes TOML no Codex).
 - **Idioma obrigatório:**
   - Código-fonte, nomes de arquivos de código, classes, funções, variáveis, chaves YAML/JSON e nomes de testes: **Inglês**.
   - Comentários no código, docstrings explicativas (quando aplicável), documentação Markdown, ADRs, planos, relatórios e `description` de JSON Schemas: **Português**.
-- **Comandos de terminal:** sempre compatíveis com **macOS (zsh/bash)**.
+- **Comandos de terminal e scripts:** todos os scripts em `scripts/` e comandos da CLI devem ser **100% compatíveis com Linux e Windows** (além de macOS), evitando dependências exclusivas de shell POSIX, usando `pathlib.Path`, `encoding="utf-8"` explícito, `newline="\n"` em artefatos gravados e `stdout`/`stderr` seguros em UTF-8.
 
 ---
 
@@ -37,6 +37,7 @@ O **CodeSteer Reforge** é um framework de engenharia reversa, reimaginação de
 4. **Núcleo agnóstico de linguagem:** nenhuma regra específica de VB6, Delphi, TypeScript ou Python pode vazar para o core ou para os schemas. Particularidades de stacks antigas entram exclusivamente via interface `SourceAdapter` em `adapters/`.
 5. **Reengenharia de UX obrigatória (proibição de cópia 1:1 de tela):** a camada de interface nunca deve ser traduzida 1:1 sem passagem por *Event Storming* (*Read Models*) + OOUX (ORCA) + orçamento KLM-GOMS + protótipo clicável.
 6. **Não duplicar o CodeSteer Squad AI:** o Reforge produz especificações reimaginadas, contratos, protótipo UX, testes de paridade e dossiês de *Thin Slice*; ele não substitui `planner`, `implementer`, `code-reviewer` ou `verifier` do Squad AI.
+7. **Portabilidade Linux e Windows (P8):** todos os scripts (`scripts/`), CLI (`codesteer_reforge/`), adapters (`adapters/`) e testes devem executar de forma idêntica em **Linux** e **Windows** (e macOS), sem depender de comandos exclusivos de shell POSIX, tratando `stdout`/`stderr` UTF-8 e oferecendo fallback determinístico quando *symlinks* não estiverem habilitados no Windows.
 
 ---
 

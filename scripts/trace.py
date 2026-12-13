@@ -17,6 +17,7 @@ if __package__ in {None, ""}:
     if str(_ROOT_DIR) not in sys.path:
         sys.path.insert(0, str(_ROOT_DIR))
 
+from scripts._platform import configure_utf8_stdio, resolve_user_path
 from scripts.ledger_check import check_reforge_dir
 
 PHASES: tuple[str, ...] = (
@@ -65,7 +66,7 @@ def utc_now_iso() -> str:
 
 def compute_file_sha256(path: Path) -> str:
     """Calcula o hash SHA-256 hexadecimal real de um arquivo local."""
-    resolved = path.resolve()
+    resolved = resolve_user_path(path)
     if not resolved.is_file():
         raise FileNotFoundError(f"Arquivo não encontrado para cálculo de SHA-256: {path}")
 
@@ -78,21 +79,22 @@ def compute_file_sha256(path: Path) -> str:
 
 def load_state(reforge_dir: Path) -> dict[str, Any]:
     """Carrega o estado físico salvo em .reforge/state.json."""
-    state_path = reforge_dir.resolve() / STATE_FILENAME
+    state_path = resolve_user_path(reforge_dir) / STATE_FILENAME
     if not state_path.is_file():
         raise FileNotFoundError(f"Arquivo de estado não encontrado: {state_path}")
     return json.loads(state_path.read_text(encoding="utf-8"))
 
 
 def save_state(reforge_dir: Path, state: dict[str, Any]) -> None:
-    """Persiste o estado físico em .reforge/state.json com timestamp UTC atualizado."""
-    resolved_dir = reforge_dir.resolve()
+    """Persiste o estado físico em .reforge/state.json com timestamp UTC atualizado e LF fixo."""
+    resolved_dir = resolve_user_path(reforge_dir)
     resolved_dir.mkdir(parents=True, exist_ok=True)
     state["updated_at"] = utc_now_iso()
     state_path = resolved_dir / STATE_FILENAME
     state_path.write_text(
         json.dumps(state, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
+        newline="\n",
     )
 
 
@@ -105,12 +107,15 @@ def append_trace_event(
     artifacts: list[Path] | None = None,
 ) -> dict[str, Any]:
     """Acrescenta um evento estruturado com timestamps UTC e hashes SHA-256 ao trace.jsonl."""
-    resolved_dir = reforge_dir.resolve()
+    resolved_dir = resolve_user_path(reforge_dir)
     resolved_dir.mkdir(parents=True, exist_ok=True)
 
     artifact_records: list[dict[str, Any]] = []
     for artifact in artifacts or []:
-        artifact_path = artifact if artifact.is_absolute() else (resolved_dir / artifact)
+        expanded_artifact = artifact.expanduser()
+        artifact_path = (
+            expanded_artifact if expanded_artifact.is_absolute() else (resolved_dir / expanded_artifact)
+        )
         resolved_artifact = artifact_path.resolve()
         try:
             display_path = resolved_artifact.relative_to(resolved_dir).as_posix()
@@ -144,7 +149,7 @@ def append_trace_event(
     }
 
     trace_path = resolved_dir / TRACE_FILENAME
-    with trace_path.open("a", encoding="utf-8") as handle:
+    with trace_path.open("a", encoding="utf-8", newline="\n") as handle:
         handle.write(json.dumps(event, ensure_ascii=False) + "\n")
 
     return event
@@ -159,14 +164,15 @@ def initialize_state(
     module: str | None = None,
 ) -> dict[str, Any]:
     """Inicializa state.json e registra o evento inicial em trace.jsonl."""
-    resolved_dir = reforge_dir.resolve()
+    resolved_dir = resolve_user_path(reforge_dir)
+    resolved_repo = resolve_user_path(repo_path)
     resolved_dir.mkdir(parents=True, exist_ok=True)
     now = utc_now_iso()
 
     state: dict[str, Any] = {
         "version": 1,
         "project": project,
-        "repo_path": str(repo_path.resolve()),
+        "repo_path": str(resolved_repo),
         "adapter": adapter_name,
         "atlas_indexed": bool(atlas_indexed),
         "current_phase": "init",
@@ -210,7 +216,7 @@ def initialize_state(
     save_state(resolved_dir, state)
     details: dict[str, Any] = {
         "project": project,
-        "repo_path": str(repo_path.resolve()),
+        "repo_path": str(resolved_repo),
         "adapter": adapter_name,
         "atlas_indexed": bool(atlas_indexed),
     }
@@ -250,7 +256,7 @@ def validate_gate_preconditions(
     if gate not in GATES:
         return [f"Gate inválido '{gate}'. Use um de: {', '.join(GATES)}"]
 
-    resolved_dir = reforge_dir.resolve()
+    resolved_dir = resolve_user_path(reforge_dir)
     violations: list[str] = []
 
     if gate == "gate_1":
@@ -310,7 +316,7 @@ def record_gate_approval(
     if not approved_by.strip():
         raise ValueError("O campo 'approved_by' é obrigatório para registrar decisão de gate.")
 
-    resolved_dir = reforge_dir.resolve()
+    resolved_dir = resolve_user_path(reforge_dir)
     state = load_state(resolved_dir)
 
     if gate == "gate_3" and (not slice_id or not slice_id.strip()):
@@ -402,7 +408,7 @@ def validate_phase_preconditions(reforge_dir: Path, target_phase: str) -> list[s
     if target_phase not in PHASES:
         return [f"Fase inválida '{target_phase}'. Fases válidas: {', '.join(PHASES)}"]
 
-    resolved_dir = reforge_dir.resolve()
+    resolved_dir = resolve_user_path(reforge_dir)
     state_path = resolved_dir / STATE_FILENAME
     if not state_path.is_file():
         return [f"Arquivo de estado não encontrado: {state_path}"]
@@ -465,7 +471,7 @@ def advance_phase(
     actor: str = "reforge-orchestrator",
 ) -> dict[str, Any]:
     """Avança a fase atual em state.json somente se todas as pré-condições físicas passarem."""
-    resolved_dir = reforge_dir.resolve()
+    resolved_dir = resolve_user_path(reforge_dir)
     violations = validate_phase_preconditions(resolved_dir, target_phase)
     if violations:
         raise ValueError(
@@ -548,6 +554,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     """Ponto de entrada CLI do módulo scripts/trace.py."""
+    configure_utf8_stdio()
     parser = _build_arg_parser()
     args = parser.parse_args(argv)
 

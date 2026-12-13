@@ -19,8 +19,26 @@ from codesteer_reforge.installer import (
 from tests.conftest import CANONICAL_REFORGE_DIR
 
 
+def _can_create_symlinks(base_dir: Path) -> bool:
+    """Detecta em runtime se o sistema operacional atual permite criar symlinks sem elevação."""
+    probe_target = base_dir / "_symlink_probe_target"
+    probe_link = base_dir / "_symlink_probe_link"
+    probe_target.mkdir(exist_ok=True)
+    try:
+        os.symlink(probe_target, probe_link, target_is_directory=True)
+        return True
+    except OSError:
+        return False
+    finally:
+        if probe_link.is_symlink() or probe_link.exists():
+            probe_link.unlink()
+        if probe_target.exists():
+            probe_target.rmdir()
+
+
 def test_install_reforge_assets_all_six_ides_project_scope(tmp_path: Path) -> None:
     """Valida criação e resolução de 12 skills e 2 juízes nas 6 IDEs/harnesses suportados."""
+    symlinks_ok = _can_create_symlinks(tmp_path)
     skills, agents = discover_canonical_assets(CANONICAL_REFORGE_DIR)
     assert len(skills) == 12
     assert len(agents) == 2
@@ -49,8 +67,11 @@ def test_install_reforge_assets_all_six_ides_project_scope(tmp_path: Path) -> No
 
         for skill_dir in skills:
             link_path = skills_dir / skill_dir.name
-            assert link_path.is_symlink()
-            assert link_path.resolve() == skill_dir.resolve()
+            if symlinks_ok:
+                assert link_path.is_symlink()
+                assert link_path.resolve() == skill_dir.resolve()
+            else:
+                assert link_path.is_dir()
             assert (link_path / "SKILL.md").is_file()
 
         for agent_file in agents:
@@ -65,13 +86,15 @@ def test_install_reforge_assets_all_six_ides_project_scope(tmp_path: Path) -> No
                 assert len(parsed["developer_instructions"]) > 100
             else:
                 link_path = agents_dir / agent_file.name
-                assert link_path.is_symlink()
-                assert link_path.resolve() == agent_file.resolve()
+                if symlinks_ok:
+                    assert link_path.is_symlink()
+                    assert link_path.resolve() == agent_file.resolve()
                 assert link_path.is_file()
 
 
 def test_install_codex_global_scope_and_idempotency(tmp_path: Path) -> None:
     """Valida instalação global do Codex (~/.agents/skills e ~/.codex/agents/*.toml) e idempotência."""
+    symlinks_ok = _can_create_symlinks(tmp_path)
     fake_home = tmp_path / "home"
     fake_home.mkdir()
 
@@ -90,7 +113,8 @@ def test_install_codex_global_scope_and_idempotency(tmp_path: Path) -> None:
     assert skills_dir == fake_home / ".agents" / "skills"
     assert agents_dir == fake_home / ".codex" / "agents"
 
-    assert (skills_dir / "reforge-orchestrator").is_symlink()
+    if symlinks_ok:
+        assert (skills_dir / "reforge-orchestrator").is_symlink()
     assert (skills_dir / "reforge-orchestrator" / "SKILL.md").is_file()
 
     sentinel_toml = agents_dir / "chesterton-sentinel.toml"
@@ -243,6 +267,7 @@ def test_install_is_idempotent_on_rerun(tmp_path: Path) -> None:
 
 def test_install_protects_user_real_files_and_supports_force(tmp_path: Path) -> None:
     """Não sobrescreve arquivo real do usuário sem force=True e registra conflito explícito."""
+    symlinks_ok = _can_create_symlinks(tmp_path)
     target_project = tmp_path / "conflict-project"
     user_agent = target_project / ".cursor" / "agents" / "chesterton-sentinel.md"
     user_agent.parent.mkdir(parents=True, exist_ok=True)
@@ -262,7 +287,7 @@ def test_install_protects_user_real_files_and_supports_force(tmp_path: Path) -> 
     assert not user_agent.is_symlink()
     assert user_agent.read_text(encoding="utf-8") == "# Arquivo personalizado do usuario\n"
 
-    # Com force=True, substitui pelo symlink canônico.
+    # Com force=True, substitui pelo symlink canônico (ou cópia gerenciada em Windows sem symlink).
     forced = install_reforge_assets(
         ide="cursor",
         scope="project",
@@ -272,8 +297,12 @@ def test_install_protects_user_real_files_and_supports_force(tmp_path: Path) -> 
     )
     assert forced.has_conflicts is False
     assert len(forced.updated) == 1
-    assert user_agent.is_symlink()
-    assert user_agent.resolve() == (CANONICAL_REFORGE_DIR / "agents" / "chesterton-sentinel.md").resolve()
+    canonical_agent = (CANONICAL_REFORGE_DIR / "agents" / "chesterton-sentinel.md").resolve()
+    if symlinks_ok:
+        assert user_agent.is_symlink()
+        assert user_agent.resolve() == canonical_agent
+    else:
+        assert user_agent.read_text(encoding="utf-8") == canonical_agent.read_text(encoding="utf-8")
 
 
 def test_install_dry_run_creates_nothing(tmp_path: Path) -> None:
@@ -295,7 +324,8 @@ def test_install_dry_run_creates_nothing(tmp_path: Path) -> None:
 
 
 def test_uninstall_removes_only_reforge_symlinks_and_preserves_user_files(tmp_path: Path) -> None:
-    """Desinstalação remove somente symlinks do Reforge e preserva arquivos reais e symlinks externos."""
+    """Desinstalação remove somente ativos gerenciados do Reforge e preserva arquivos reais e symlinks externos."""
+    symlinks_ok = _can_create_symlinks(tmp_path)
     target_project = tmp_path / "uninstall-project"
     target_project.mkdir()
 
@@ -309,16 +339,26 @@ def test_uninstall_removes_only_reforge_symlinks_and_preserves_user_files(tmp_pa
 
     # Substitui um agente em .agent/agents/ por um arquivo real do usuário.
     real_user_agent = target_project / ".agent" / "agents" / "ux-ergonomics-judge.md"
-    real_user_agent.unlink()
+    if real_user_agent.is_symlink() or real_user_agent.is_file():
+        real_user_agent.unlink()
     real_user_agent.write_text("# Custom user agent\n", encoding="utf-8")
 
-    # Substitui uma skill em .kiro/skills/ por symlink externo (fora de .reforge/).
+    # Substitui uma skill em .kiro/skills/ por symlink externo (ou diretório real do usuário se SO negar symlinks).
     external_skill_src = tmp_path / "external-skill"
     external_skill_src.mkdir()
     (external_skill_src / "SKILL.md").write_text("# External skill\n", encoding="utf-8")
     external_skill_dest = target_project / ".kiro" / "skills" / "cartographer"
-    external_skill_dest.unlink()
-    os.symlink(external_skill_src, external_skill_dest, target_is_directory=True)
+    if external_skill_dest.is_symlink():
+        external_skill_dest.unlink()
+    elif external_skill_dest.is_dir():
+        import shutil
+        shutil.rmtree(external_skill_dest)
+
+    if symlinks_ok:
+        os.symlink(external_skill_src, external_skill_dest, target_is_directory=True)
+    else:
+        external_skill_dest.mkdir(parents=True)
+        (external_skill_dest / "SKILL.md").write_text("# Custom user skill\n", encoding="utf-8")
 
     # Desinstala.
     uninstall_report = install_reforge_assets(
@@ -329,14 +369,57 @@ def test_uninstall_removes_only_reforge_symlinks_and_preserves_user_files(tmp_pa
         uninstall=True,
     )
 
-    # 28 itens totais menos 2 preservados (arquivo real + symlink externo) = 26 removidos.
+    # 28 itens totais menos 2 preservados (arquivo real + skill externa/customizada) = 26 removidos.
     assert len(uninstall_report.removed) == 26
     assert len(uninstall_report.skipped) == 2
     assert real_user_agent.is_file() and not real_user_agent.is_symlink()
     assert real_user_agent.read_text(encoding="utf-8") == "# Custom user agent\n"
-    assert external_skill_dest.is_symlink()
-    assert external_skill_dest.resolve() == external_skill_src.resolve()
+    if symlinks_ok:
+        assert external_skill_dest.is_symlink()
+        assert external_skill_dest.resolve() == external_skill_src.resolve()
+    else:
+        assert (external_skill_dest / "SKILL.md").read_text(encoding="utf-8") == "# Custom user skill\n"
 
-    # Garante que symlinks gerenciados pelo Reforge foram removidos.
+    # Garante que ativos gerenciados pelo Reforge foram removidos.
     assert not (target_project / ".agent" / "skills" / "cartographer").exists()
     assert not (target_project / ".kiro" / "agents" / "chesterton-sentinel.md").exists()
+
+
+def test_install_explicit_copy_mode_idempotent_and_clean_uninstall(tmp_path: Path) -> None:
+    """Valida modo explícito copy_mode=True (--copy) com idempotência e remoção limpa."""
+    target_project = tmp_path / "copy-mode-project"
+    target_project.mkdir()
+
+    first = install_reforge_assets(
+        ide="cursor",
+        scope="project",
+        target_root=target_project,
+        canonical_dir=CANONICAL_REFORGE_DIR,
+        copy_mode=True,
+    )
+    assert first.has_conflicts is False
+    assert len(first.created) == 14
+    skill_path = target_project / ".cursor" / "skills" / "reforge-init"
+    assert skill_path.is_dir() and not skill_path.is_symlink()
+    assert (skill_path / "SKILL.md").is_file()
+
+    second = install_reforge_assets(
+        ide="cursor",
+        scope="project",
+        target_root=target_project,
+        canonical_dir=CANONICAL_REFORGE_DIR,
+        copy_mode=True,
+    )
+    assert len(second.created) == 0
+    assert len(second.updated) == 0
+    assert len(second.skipped) == 14
+
+    removed = install_reforge_assets(
+        ide="cursor",
+        scope="project",
+        target_root=target_project,
+        canonical_dir=CANONICAL_REFORGE_DIR,
+        uninstall=True,
+    )
+    assert len(removed.removed) == 14
+    assert not skill_path.exists()

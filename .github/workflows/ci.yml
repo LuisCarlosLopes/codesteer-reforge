@@ -22,6 +22,10 @@ jobs:
             python-version: "3.11"
           - os: ubuntu-latest
             python-version: "3.12"
+          - os: windows-latest
+            python-version: "3.11"
+          - os: windows-latest
+            python-version: "3.12"
           - os: macos-latest
             python-version: "3.12"
 
@@ -47,26 +51,36 @@ jobs:
       - name: Verify reference example KLM-GOMS budget
         run: uv run codesteer-reforge klm examples/order-release-reforge --fail-on-regression --min-reduction 30
 
+      - name: Verify standalone deterministic scripts (Linux/Windows/macOS)
+        run: |
+          uv run python scripts/ledger_check.py examples/order-release-reforge --phase all --json
+          uv run python scripts/klm_calc.py examples/order-release-reforge/reimagine/klm-budget.yaml --markdown --fail-on-regression --min-reduction 30
+          uv run python scripts/adapter_runner.py --repo examples/order-release-reforge --json
+
       - name: Run deterministic calibration evals
         run: uv run codesteer-reforge eval
 
-      - name: Verify multi-IDE symlink installer dry-run
+      - name: Verify multi-IDE installer dry-run
         run: uv run codesteer-reforge install --ide all --dry-run
 
       - name: Build and verify wheel package contents
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
         run: |
           uv build --wheel --out-dir dist-ci
-          uv run python -c "
+          uv run python - <<'PY'
           import glob, zipfile
-          wheel = glob.glob('dist-ci/*.whl')[0]
+          wheel = glob.glob("dist-ci/*.whl")[0]
           with zipfile.ZipFile(wheel) as zf:
               names = zf.namelist()
-          assert any('bundled_schemas/rule-ledger.schema.json' in n for n in names), 'Schemas ausentes no wheel'
-          skills = [n for n in names if 'bundled_reforge/skills/' in n and n.endswith('SKILL.md')]
-          agents = [n for n in names if 'bundled_reforge/agents/' in n and n.endswith('.md')]
-          assert len(skills) == 12, f'Esperadas 12 skills no wheel, encontradas: {len(skills)}'
-          assert len(agents) == 2, f'Esperados 2 juízes no wheel, encontrados: {len(agents)}'
-          assert any('adapters/vb6/adapter.py' in n for n in names), 'VB6Adapter ausente no wheel'
-          assert any('adapters/delphi/dfm_parser.py' in n for n in names), 'DelphiAdapter ausente no wheel'
-          print(f'Wheel verificado com sucesso: {wheel} ({len(names)} arquivos, {len(skills)} skills, {len(agents)} juízes)')
-          "
+          assert any("bundled_schemas/rule-ledger.schema.json" in n for n in names), "Schemas ausentes no wheel"
+          skills = [n for n in names if "bundled_reforge/skills/" in n and n.endswith("SKILL.md")]
+          agents = [n for n in names if "bundled_reforge/agents/" in n and n.endswith(".md")]
+          assert len(skills) == 12, f"Esperadas 12 skills no wheel, encontradas: {len(skills)}"
+          assert len(agents) == 2, f"Esperados 2 juízes no wheel, encontrados: {len(agents)}"
+          assert any("scripts/_platform.py" in n for n in names), "scripts/_platform.py ausente no wheel"
+          assert any("adapters/vb6/adapter.py" in n for n in names), "VB6Adapter ausente no wheel"
+          assert any("adapters/delphi/dfm_parser.py" in n for n in names), "DelphiAdapter ausente no wheel"
+          print(f"Wheel verificado com sucesso: {wheel} ({len(names)} arquivos, {len(skills)} skills, {len(agents)} juízes)")
+          PY

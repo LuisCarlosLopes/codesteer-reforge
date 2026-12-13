@@ -49,11 +49,17 @@ Esta Constituição define os princípios permanentes e inegociáveis do **CodeS
 - O núcleo e os schemas JSON/YAML são 100% agnósticos de linguagem.
 - Suporte específico a stacks antigas (como **VB6** e **Delphi**) entra exclusivamente como implementação de `SourceAdapter` em `adapters/`, sem condicionais específicos no núcleo.
 
+### P8 — Portabilidade Multiplataforma Obrigatória (Linux e Windows)
+- Todos os scripts determinísticos (`scripts/`), a CLI (`codesteer_reforge/`), os `SourceAdapter`s (`adapters/`) e a suíte de testes (`tests/`) devem ser **100% compatíveis com Linux e Windows** (além de macOS).
+- É proibido depender de ferramentas ou sintaxe exclusivas de shell POSIX (`bash`, `zsh`, `ln -s`, `chmod`, `sed`, `awk`, `open`/`xdg-open`) dentro dos scripts executáveis; toda manipulação de arquivos, caminhos e processos deve usar Python puro (`pathlib.Path`, `shutil`, `encoding="utf-8"` explícito e `newline="\n"` em artefatos gerados).
+- Toda saída de terminal (`stdout`/`stderr`) dos scripts e da CLI deve suportar UTF-8 de forma segura mesmo em consoles/pipes Windows com codepage legado (como `cp1252`/`cp850`).
+- Operações com diferenças entre sistemas de arquivos (como *symlinks* no Windows sem privilégios de Administrador ou Modo Desenvolvedor, separadores `\` vs. `/`, prefixo estendido `\\?\`, caminhos entre unidades/drives distintos e nomes reservados do Windows) devem possuir tratamento determinístico com fallback seguro e cobertura de testes automatizados.
+
 ---
 
 ## 3. Padrões de Código, Documentação e Qualidade
 
 - **Código:** Python 3.11+, tipado com `type hints`, código e identificadores em **Inglês**, comentários e docstrings explicando o "porquê" em **Português**.
 - **Documentação e Schemas:** textos em **Português**; propriedades de JSON Schema em **Inglês** com `description` em **Português**.
-- **Compatibilidade de SO:** scripts, CLI e exemplos testados e compatíveis com **macOS** e Linux.
+- **Compatibilidade de SO:** scripts, CLI, instalador multi-IDE e exemplos testados e compatíveis com **Linux**, **Windows** e **macOS** (com validação automatizada em CI).
 - **Critério de pronto por entrega:** todo módulo determinístico novo exige testes unitários (`pytest`) cobrindo caminho feliz e casos de falha/bloqueio; toda alteração em juízes exige validação em `evals/`.

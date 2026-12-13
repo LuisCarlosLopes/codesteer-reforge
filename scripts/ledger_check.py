@@ -20,6 +20,8 @@ if __package__ in {None, ""}:
     if str(_ROOT_DIR) not in sys.path:
         sys.path.insert(0, str(_ROOT_DIR))
 
+from scripts._platform import configure_utf8_stdio, resolve_user_path
+
 VALID_PHASES: tuple[str, ...] = ("discovery", "reimagine", "verification", "all")
 DIVERGENCE_VERDICTS: frozenset[str] = frozenset({"EVOLVE", "AUTOMATE", "ABSORB_SHADOW"})
 UX_REQUIRED_VERDICTS: frozenset[str] = frozenset({"PRESERVE", "EVOLVE", "ABSORB_SHADOW"})
@@ -87,7 +89,7 @@ class LedgerCheckReport:
 def resolve_schemas_dir(schemas_dir: Path | None = None) -> Path:
     """Localiza o diretório schemas/ tanto no repositório local quanto no pacote instalado."""
     if schemas_dir is not None:
-        resolved = schemas_dir.resolve()
+        resolved = resolve_user_path(schemas_dir)
         if resolved.is_dir():
             return resolved
         raise FileNotFoundError(f"Diretório de schemas informado não encontrado: {schemas_dir}")
@@ -273,7 +275,7 @@ def check_reforge_dir(
     if phase not in VALID_PHASES:
         raise ValueError(f"Fase inválida '{phase}'. Use uma de: {', '.join(VALID_PHASES)}")
 
-    resolved_reforge = reforge_dir.resolve()
+    resolved_reforge = resolve_user_path(reforge_dir)
     resolved_schemas = resolve_schemas_dir(schemas_dir)
     errors: list[CheckIssue] = []
     warnings: list[CheckIssue] = []
@@ -812,14 +814,20 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     """Ponto de entrada CLI do validador de livro-razão."""
+    configure_utf8_stdio()
     parser = _build_arg_parser()
     args = parser.parse_args(argv)
 
-    report = check_reforge_dir(
-        reforge_dir=args.reforge_dir,
-        phase=args.phase,
-        strict_gaps=args.strict_gaps,
-    )
+    try:
+        report = check_reforge_dir(
+            reforge_dir=args.reforge_dir,
+            phase=args.phase,
+            strict_gaps=args.strict_gaps,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"Erro: {exc}", file=sys.stderr)
+        return 1
+
     if args.as_json:
         print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
     else:

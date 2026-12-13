@@ -23,6 +23,17 @@ RESERVED_MODULE_NAMES: frozenset[str] = frozenset(
         "agents",
     }
 )
+# Nomes reservados de dispositivo do Windows que falham ao criar diretórios em NTFS/FAT.
+WINDOWS_RESERVED_MODULE_NAMES: frozenset[str] = frozenset(
+    {
+        "con",
+        "prn",
+        "aux",
+        "nul",
+        *(f"com{i}" for i in range(1, 10)),
+        *(f"lpt{i}" for i in range(1, 10)),
+    }
+)
 
 
 def validate_module_slug(module: str) -> str:
@@ -33,7 +44,7 @@ def validate_module_slug(module: str) -> str:
             f"Slug de módulo inválido '{module}'. "
             "Use apenas letras minúsculas, números, '-' ou '_' (1 a 64 caracteres, começando por letra/número)."
         )
-    if slug in RESERVED_MODULE_NAMES:
+    if slug in RESERVED_MODULE_NAMES or slug in WINDOWS_RESERVED_MODULE_NAMES:
         raise ValueError(
             f"Slug de módulo reservado '{slug}'. Escolha um nome de domínio/módulo (ex.: billing, order-release)."
         )
