@@ -356,7 +356,8 @@ def record_gate_approval(
             if judge_path.is_file():
                 gate_artifacts.append(judge_path)
     else:
-        assert slice_id is not None
+        if slice_id is None:
+            raise ValueError("Gate 3 exige o parâmetro 'slice_id' não vazio.")
         gate_3_state = state["gates"].setdefault(
             "gate_3",
             {

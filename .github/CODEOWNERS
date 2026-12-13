@@ -1,0 +1,11 @@
+# Dono padrão do repositório — exige revisão explícita em todo PR para a main
+* @LuisCarlosLopes
+
+# Caminhos críticos de segurança, governança, contratos e regras arquiteturais
+/.github/ @LuisCarlosLopes
+/SECURITY.md @LuisCarlosLopes
+/AGENTS.md @LuisCarlosLopes
+/.memory-bank/ @LuisCarlosLopes
+/schemas/ @LuisCarlosLopes
+/pyproject.toml @LuisCarlosLopes
+/uv.lock @LuisCarlosLopes
