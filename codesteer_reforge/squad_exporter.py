@@ -467,7 +467,7 @@ def export_slice_to_squad(
             patch_content,
             module=active_module,
         )
-        constitution_dest.write_text(merged_constitution, encoding="utf-8")
+        constitution_dest.write_text(merged_constitution, encoding="utf-8", newline="\n")
         written_files.append(constitution_dest)
         has_constitution = True
     else:
@@ -505,7 +505,7 @@ def export_slice_to_squad(
         rule_subset_path=slice_dir / "rule-subset.yaml",
         warnings=warnings,
     )
-    prd_dest.write_text(prd_content, encoding="utf-8")
+    prd_dest.write_text(prd_content, encoding="utf-8", newline="\n")
     written_files.append(prd_dest)
 
     # 4. contracts/ + acceptance.feature + characterization-cases.yaml -> spec.md + cópias auxiliares
@@ -542,7 +542,7 @@ def export_slice_to_squad(
         characterization_path=characterization_src,
         warnings=warnings,
     )
-    spec_dest.write_text(spec_content, encoding="utf-8")
+    spec_dest.write_text(spec_content, encoding="utf-8", newline="\n")
     written_files.append(spec_dest)
 
     # 5. architecture-delta.md (+ target-data-model.md) -> .memory-bank/specs/<slug>/architecture.md
@@ -554,7 +554,7 @@ def export_slice_to_squad(
         reimagine_data_model_path=resolved_reforge / "reimagine" / "target-data-model.md",
         warnings=warnings,
     )
-    architecture_dest.write_text(architecture_content, encoding="utf-8")
+    architecture_dest.write_text(architecture_content, encoding="utf-8", newline="\n")
     written_files.append(architecture_dest)
 
     # 6. workspace-spec.md (+ prototype/index.html) -> .memory-bank/specs/<slug>/workspace-spec.md
@@ -595,6 +595,7 @@ def export_slice_to_squad(
                 has_workspace_spec=has_workspace_spec,
             ),
             encoding="utf-8",
+            newline="\n",
         )
     written_files.append(state_dest)
 

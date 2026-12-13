@@ -15,6 +15,7 @@ if __package__ in {None, ""}:
     if str(_ROOT_DIR) not in sys.path:
         sys.path.insert(0, str(_ROOT_DIR))
 
+from scripts._platform import configure_utf8_stdio, resolve_user_path
 from scripts.ledger_check import SCHEMA_FILES, validate_yaml_against_schema
 
 RECOMMENDED_REDUCTION_PCT: float = 30.0
@@ -349,12 +350,13 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     """Ponto de entrada CLI da calculadora KLM-GOMS."""
+    configure_utf8_stdio()
     parser = _build_arg_parser()
     args = parser.parse_args(argv)
 
     try:
         report = evaluate_klm_budget(
-            klm_path=args.klm_budget_yaml,
+            klm_path=resolve_user_path(args.klm_budget_yaml),
             min_reduction_pct=args.min_reduction,
         )
     except (FileNotFoundError, ValueError) as exc:

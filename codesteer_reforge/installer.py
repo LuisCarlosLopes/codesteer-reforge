@@ -1,7 +1,9 @@
-"""Instalador multi-IDE via symlinks e geração determinística de subagentes a partir de .reforge/."""
+"""Instalador multi-IDE via symlinks (com fallback gerenciado no Windows) e subagentes TOML."""
 
 from __future__ import annotations
 
+import errno
+import hashlib
 import json
 import os
 import re
@@ -15,6 +17,7 @@ from typing import Any
 import yaml
 
 from codesteer_reforge.paths import get_canonical_reforge_dir
+from scripts._platform import strip_windows_extended_prefix
 
 SUPPORTED_IDES: tuple[str, ...] = (
     "cursor",
@@ -28,6 +31,22 @@ VALID_SCOPES: tuple[str, ...] = ("project", "global")
 
 # Prefixo identificador gravado no topo de arquivos gerados (ex.: TOML de subagentes do Codex).
 CODEX_MANAGED_HEADER_PREFIX: str = "# Managed by codesteer-reforge"
+
+# Manifesto interno criado apenas quando o fallback de cópia gerenciada (ex.: Windows sem symlink) é usado.
+MANAGED_COPY_MANIFEST_FILENAME: str = ".codesteer-reforge-manifest.json"
+
+# Códigos WinError / errno típicos quando o SO nega criação de symlink sem privilégios elevados.
+_WINDOWS_SYMLINK_FALLBACK_WINERRORS: frozenset[int] = frozenset({1, 50, 1307, 1314})
+_POSIX_SYMLINK_FALLBACK_ERRNOS: frozenset[int] = frozenset(
+    code
+    for code in (
+        getattr(errno, "EPERM", None),
+        getattr(errno, "EACCES", None),
+        getattr(errno, "ENOTSUP", None),
+        getattr(errno, "EOPNOTSUPP", None),
+    )
+    if code is not None
+)
 
 # Mapeamento de diretórios base por IDE no escopo de projeto (relativo a target_root).
 PROJECT_IDE_DIRS: dict[str, Path] = {
@@ -211,7 +230,7 @@ def _symlink_points_to_canonical(link_path: Path, canonical_dir: Path) -> bool:
     if not link_path.is_symlink():
         return False
     try:
-        raw_target = Path(os.readlink(link_path))
+        raw_target = Path(strip_windows_extended_prefix(os.readlink(link_path)))
         resolved_target = (
             raw_target if raw_target.is_absolute() else (link_path.parent / raw_target)
         ).resolve()
@@ -239,8 +258,12 @@ def _compute_link_target(
     """Escolhe symlink relativo limpo dentro do mesmo projeto ou absoluto quando externo/global."""
     resolved_source = source.resolve()
     if scope == "project" and _is_path_inside(resolved_source, target_root):
-        rel_target = os.path.relpath(resolved_source, start=destination.parent)
-        return Path(rel_target)
+        try:
+            rel_target = os.path.relpath(resolved_source, start=destination.parent)
+            return Path(rel_target)
+        except ValueError:
+            # No Windows, drives distintos (ex.: C: vs D:) exigem destino absoluto.
+            return resolved_source
     return resolved_source
 
 
@@ -327,11 +350,138 @@ def _is_managed_codex_agent_file(path: Path) -> bool:
 
 
 def _remove_existing_path(path: Path) -> None:
-    """Remove arquivo, symlink ou diretório existente quando autorizado por force=True."""
+    """Remove arquivo, symlink ou diretório existente quando autorizado por force=True ou uninstall."""
     if path.is_symlink() or path.is_file():
         path.unlink()
     elif path.is_dir():
         shutil.rmtree(path)
+
+
+def _is_symlink_privilege_or_unsupported_error(exc: OSError) -> bool:
+    """Identifica erros de privilégio ou falta de suporte a symlink (ex.: Windows WinError 1314)."""
+    if getattr(exc, "winerror", None) in _WINDOWS_SYMLINK_FALLBACK_WINERRORS:
+        return True
+    if isinstance(exc, PermissionError):
+        return True
+    if exc.errno in _POSIX_SYMLINK_FALLBACK_ERRNOS:
+        return True
+    return False
+
+
+def _compute_asset_sha256(path: Path) -> str:
+    """Calcula hash SHA-256 determinístico de um arquivo ou diretório de skill independente do SO."""
+    digest = hashlib.sha256()
+    if path.is_file():
+        digest.update(b"file\0")
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(65536), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    if path.is_dir():
+        digest.update(b"dir\0")
+        for entry in sorted(path.rglob("*"), key=lambda p: p.relative_to(path).as_posix()):
+            rel = entry.relative_to(path).as_posix().encode("utf-8")
+            if entry.is_dir():
+                digest.update(b"d\0" + rel + b"\0")
+            elif entry.is_file():
+                digest.update(b"f\0" + rel + b"\0")
+                with entry.open("rb") as handle:
+                    for chunk in iter(lambda: handle.read(65536), b""):
+                        digest.update(chunk)
+        return digest.hexdigest()
+
+    return ""
+
+
+def _load_managed_manifest(asset_dir: Path) -> dict[str, dict[str, Any]]:
+    """Carrega entradas de cópias gerenciadas do manifesto local (quando o fallback foi usado)."""
+    manifest_path = asset_dir / MANAGED_COPY_MANIFEST_FILENAME
+    if not manifest_path.is_file():
+        return {}
+    try:
+        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    entries = payload.get("entries") if isinstance(payload, dict) else None
+    if not isinstance(entries, dict):
+        return {}
+    return {
+        str(key): value
+        for key, value in entries.items()
+        if isinstance(value, dict)
+    }
+
+
+def _save_managed_manifest(asset_dir: Path, entries: dict[str, dict[str, Any]]) -> None:
+    """Persiste ou remove o manifesto de cópias gerenciadas com LF fixo."""
+    manifest_path = asset_dir / MANAGED_COPY_MANIFEST_FILENAME
+    if not entries:
+        if manifest_path.is_file():
+            manifest_path.unlink()
+        return
+    asset_dir.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "version": 1,
+        "managed_by": "codesteer-reforge",
+        "entries": dict(sorted(entries.items())),
+    }
+    manifest_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+
+def _install_managed_copy(
+    source_path: Path,
+    dest_path: Path,
+    kind: str,
+    asset_name: str,
+) -> str:
+    """Copia o ativo canônico para dest_path e registra seu SHA-256 no manifesto local."""
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    if source_path.is_dir():
+        shutil.copytree(source_path, dest_path)
+    else:
+        shutil.copy2(source_path, dest_path)
+
+    entries = _load_managed_manifest(dest_path.parent)
+    entries[asset_name] = {
+        "kind": kind,
+        "source": str(source_path.resolve()),
+        "sha256": _compute_asset_sha256(dest_path),
+    }
+    _save_managed_manifest(dest_path.parent, entries)
+    return "copy"
+
+
+def _materialize_link_or_copy(
+    *,
+    source_path: Path,
+    dest_path: Path,
+    link_target: Path,
+    kind: str,
+    asset_name: str,
+    copy_mode: bool,
+) -> str:
+    """Cria symlink preferencialmente e aplica fallback automático para cópia gerenciada no Windows."""
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    if copy_mode:
+        return _install_managed_copy(source_path, dest_path, kind, asset_name)
+
+    try:
+        os.symlink(link_target, dest_path, target_is_directory=(kind == "skill"))
+    except OSError as exc:
+        if _is_symlink_privilege_or_unsupported_error(exc):
+            return _install_managed_copy(source_path, dest_path, kind, asset_name)
+        raise
+
+    entries = _load_managed_manifest(dest_path.parent)
+    if asset_name in entries:
+        entries.pop(asset_name, None)
+        _save_managed_manifest(dest_path.parent, entries)
+    return "symlink"
 
 
 def install_reforge_assets(
@@ -342,19 +492,21 @@ def install_reforge_assets(
     dry_run: bool = False,
     uninstall: bool = False,
     force: bool = False,
+    copy_mode: bool = False,
     canonical_dir: Path | None = None,
     home_dir: Path | None = None,
 ) -> InstallReport:
     """Cria, atualiza ou remove skills e subagentes de .reforge/ para as IDEs/harnesses suportados.
 
-    A operação é estritamente idempotente e compatível com macOS e Linux:
+    A operação é estritamente idempotente e compatível com Linux, Windows e macOS:
     - Para skills (em todas as IDEs, incluindo `.agents/skills/` no Codex) e subagentes `.md`,
-      cria symlinks idempotentes apontando para `.reforge/`.
+      cria symlinks idempotentes apontando para `.reforge/`; no Windows sem privilégio de symlink
+      (ou quando `copy_mode=True`), aplica fallback automático para cópia gerenciada com SHA-256.
     - Para subagentes do Codex, gera arquivos `.toml` gerenciados em `.codex/agents/` (ou
       `~/.codex/agents/`), seguindo o schema oficial de custom agents do Codex.
     - Na instalação, nunca sobrescreve arquivos reais do usuário sem `force=True`.
-    - Na desinstalação (`uninstall=True`), remove exclusivamente symlinks e arquivos TOML
-      gerenciados pelo CodeSteer Reforge, preservando arquivos reais do usuário.
+    - Na desinstalação (`uninstall=True`), remove exclusivamente symlinks, cópias gerenciadas
+      não modificadas e arquivos TOML gerenciados pelo CodeSteer Reforge, preservando arquivos reais.
     """
     normalized_scope = scope.strip().lower()
     if normalized_scope not in VALID_SCOPES:
@@ -454,6 +606,7 @@ def install_reforge_assets(
                     target_root=resolved_root,
                     dry_run=dry_run,
                     force=force,
+                    copy_mode=copy_mode,
                 )
 
     return report
@@ -472,8 +625,9 @@ def _process_install(
     target_root: Path,
     dry_run: bool,
     force: bool,
+    copy_mode: bool = False,
 ) -> None:
-    """Processa a instalação idempotente de um único symlink."""
+    """Processa a instalação idempotente de um symlink (ou cópia gerenciada em fallback/copy_mode)."""
     link_target = _compute_link_target(source_path, dest_path, scope, target_root)
 
     if dest_path.is_symlink():
@@ -482,7 +636,7 @@ def _process_install(
         except OSError:
             current_resolved = None
 
-        if current_resolved == source_path.resolve():
+        if not copy_mode and current_resolved == source_path.resolve():
             report.skipped.append(
                 LinkAction(
                     ide=ide_name,
@@ -497,10 +651,17 @@ def _process_install(
             return
 
         if _symlink_points_to_canonical(dest_path, canonical_dir) or force:
+            mode = "copy" if copy_mode else "symlink"
             if not dry_run:
                 dest_path.unlink()
-                dest_path.parent.mkdir(parents=True, exist_ok=True)
-                os.symlink(link_target, dest_path, target_is_directory=(kind == "skill"))
+                mode = _materialize_link_or_copy(
+                    source_path=source_path,
+                    dest_path=dest_path,
+                    link_target=link_target,
+                    kind=kind,
+                    asset_name=asset_name,
+                    copy_mode=copy_mode,
+                )
             report.updated.append(
                 LinkAction(
                     ide=ide_name,
@@ -509,7 +670,11 @@ def _process_install(
                     source=source_path,
                     destination=dest_path,
                     status="updated",
-                    reason="Symlink atualizado para o destino canônico atual.",
+                    reason=(
+                        "Symlink substituído por cópia gerenciada atualizada."
+                        if mode == "copy"
+                        else "Symlink atualizado para o destino canônico atual."
+                    ),
                 )
             )
             return
@@ -528,6 +693,71 @@ def _process_install(
         return
 
     if dest_path.exists():
+        manifest_entries = _load_managed_manifest(dest_path.parent)
+        manifest_entry = manifest_entries.get(asset_name)
+        if manifest_entry is not None:
+            current_hash = _compute_asset_sha256(dest_path)
+            source_hash = _compute_asset_sha256(source_path)
+            recorded_hash = manifest_entry.get("sha256")
+
+            if current_hash == source_hash:
+                report.skipped.append(
+                    LinkAction(
+                        ide=ide_name,
+                        kind=kind,
+                        name=asset_name,
+                        source=source_path,
+                        destination=dest_path,
+                        status="skipped",
+                        reason="Cópia gerenciada já está atualizada.",
+                    )
+                )
+                return
+
+            if current_hash == recorded_hash or force:
+                if not dry_run:
+                    _remove_existing_path(dest_path)
+                    _materialize_link_or_copy(
+                        source_path=source_path,
+                        dest_path=dest_path,
+                        link_target=link_target,
+                        kind=kind,
+                        asset_name=asset_name,
+                        copy_mode=copy_mode,
+                    )
+                report.updated.append(
+                    LinkAction(
+                        ide=ide_name,
+                        kind=kind,
+                        name=asset_name,
+                        source=source_path,
+                        destination=dest_path,
+                        status="updated",
+                        reason=(
+                            "Cópia gerenciada atualizada a partir do artefato canônico."
+                            if current_hash == recorded_hash
+                            else "Cópia modificada substituída mediante --force."
+                        ),
+                    )
+                )
+                return
+
+            report.conflicts.append(
+                LinkAction(
+                    ide=ide_name,
+                    kind=kind,
+                    name=asset_name,
+                    source=source_path,
+                    destination=dest_path,
+                    status="conflict",
+                    reason=(
+                        "Cópia gerenciada foi modificada localmente pelo usuário; "
+                        "use --force para substituir."
+                    ),
+                )
+            )
+            return
+
         if not force:
             report.conflicts.append(
                 LinkAction(
@@ -542,10 +772,17 @@ def _process_install(
             )
             return
 
+        mode = "copy" if copy_mode else "symlink"
         if not dry_run:
             _remove_existing_path(dest_path)
-            dest_path.parent.mkdir(parents=True, exist_ok=True)
-            os.symlink(link_target, dest_path, target_is_directory=(kind == "skill"))
+            mode = _materialize_link_or_copy(
+                source_path=source_path,
+                dest_path=dest_path,
+                link_target=link_target,
+                kind=kind,
+                asset_name=asset_name,
+                copy_mode=copy_mode,
+            )
         report.updated.append(
             LinkAction(
                 ide=ide_name,
@@ -554,14 +791,25 @@ def _process_install(
                 source=source_path,
                 destination=dest_path,
                 status="updated",
-                reason="Destino substituído por symlink mediante --force.",
+                reason=(
+                    "Destino substituído por cópia gerenciada mediante --force."
+                    if mode == "copy"
+                    else "Destino substituído por symlink mediante --force."
+                ),
             )
         )
         return
 
+    mode = "copy" if copy_mode else "symlink"
     if not dry_run:
-        dest_path.parent.mkdir(parents=True, exist_ok=True)
-        os.symlink(link_target, dest_path, target_is_directory=(kind == "skill"))
+        mode = _materialize_link_or_copy(
+            source_path=source_path,
+            dest_path=dest_path,
+            link_target=link_target,
+            kind=kind,
+            asset_name=asset_name,
+            copy_mode=copy_mode,
+        )
     report.created.append(
         LinkAction(
             ide=ide_name,
@@ -570,7 +818,11 @@ def _process_install(
             source=source_path,
             destination=dest_path,
             status="created",
-            reason="Symlink criado com sucesso.",
+            reason=(
+                "Cópia gerenciada criada com sucesso (fallback sem privilégio de symlink ou --copy)."
+                if mode == "copy"
+                else "Symlink criado com sucesso."
+            ),
         )
     )
 
@@ -586,11 +838,15 @@ def _process_uninstall(
     canonical_dir: Path,
     dry_run: bool,
 ) -> None:
-    """Remove exclusivamente symlinks gerenciados pelo CodeSteer Reforge, preservando arquivos reais."""
+    """Remove exclusivamente symlinks e cópias gerenciadas pelo CodeSteer Reforge, preservando arquivos reais."""
     if dest_path.is_symlink():
         if _symlink_points_to_canonical(dest_path, canonical_dir):
             if not dry_run:
                 dest_path.unlink()
+                entries = _load_managed_manifest(dest_path.parent)
+                if asset_name in entries:
+                    entries.pop(asset_name, None)
+                    _save_managed_manifest(dest_path.parent, entries)
             report.removed.append(
                 LinkAction(
                     ide=ide_name,
@@ -618,6 +874,40 @@ def _process_uninstall(
         return
 
     if dest_path.exists():
+        entries = _load_managed_manifest(dest_path.parent)
+        manifest_entry = entries.get(asset_name)
+        if manifest_entry is not None:
+            if _compute_asset_sha256(dest_path) == manifest_entry.get("sha256"):
+                if not dry_run:
+                    _remove_existing_path(dest_path)
+                    entries.pop(asset_name, None)
+                    _save_managed_manifest(dest_path.parent, entries)
+                report.removed.append(
+                    LinkAction(
+                        ide=ide_name,
+                        kind=kind,
+                        name=asset_name,
+                        source=source_path,
+                        destination=dest_path,
+                        status="removed",
+                        reason="Cópia gerenciada pelo CodeSteer Reforge removida.",
+                    )
+                )
+                return
+
+            report.skipped.append(
+                LinkAction(
+                    ide=ide_name,
+                    kind=kind,
+                    name=asset_name,
+                    source=source_path,
+                    destination=dest_path,
+                    status="skipped",
+                    reason="Cópia modificada localmente pelo usuário preservada.",
+                )
+            )
+            return
+
         report.skipped.append(
             LinkAction(
                 ide=ide_name,
@@ -675,7 +965,7 @@ def _process_generated_file_install(
         if not dry_run:
             dest_path.unlink()
             dest_path.parent.mkdir(parents=True, exist_ok=True)
-            dest_path.write_text(content, encoding="utf-8")
+            dest_path.write_text(content, encoding="utf-8", newline="\n")
         report.updated.append(
             LinkAction(
                 ide=ide_name,
@@ -708,7 +998,7 @@ def _process_generated_file_install(
             if not dry_run:
                 _remove_existing_path(dest_path)
                 dest_path.parent.mkdir(parents=True, exist_ok=True)
-                dest_path.write_text(content, encoding="utf-8")
+                dest_path.write_text(content, encoding="utf-8", newline="\n")
             report.updated.append(
                 LinkAction(
                     ide=ide_name,
@@ -745,7 +1035,7 @@ def _process_generated_file_install(
         if is_managed or force:
             if not dry_run:
                 dest_path.parent.mkdir(parents=True, exist_ok=True)
-                dest_path.write_text(content, encoding="utf-8")
+                dest_path.write_text(content, encoding="utf-8", newline="\n")
             report.updated.append(
                 LinkAction(
                     ide=ide_name,
@@ -778,7 +1068,7 @@ def _process_generated_file_install(
 
     if not dry_run:
         dest_path.parent.mkdir(parents=True, exist_ok=True)
-        dest_path.write_text(content, encoding="utf-8")
+        dest_path.write_text(content, encoding="utf-8", newline="\n")
     report.created.append(
         LinkAction(
             ide=ide_name,

@@ -46,7 +46,7 @@ Todas as escritas ficam estritamente confinadas a `<repo>/.reforge/`:
 1. Invoque a ferramenta MCP `atlas_status` sobre o repositório alvo.
 2. Interprete o retorno:
    - **Índice presente e atualizado:** registre que a Camada 0 Atlas está ativa em modo completo (`atlas_brief`, `atlas_graph`, `atlas_search`, `atlas_context`, `atlas_expand`).
-   - **Índice ausente ou desatualizado:** instrua o usuário a rodar no terminal local (macOS/Linux):
+   - **Índice ausente ou desatualizado:** instrua o usuário a rodar no terminal local (Linux, Windows ou macOS):
      ```bash
      atlas-index --workspace .
      ```

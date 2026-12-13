@@ -263,7 +263,12 @@ class DelphiAdapter:
                 unreadable_binaries.append(rel_posix)
                 continue
 
-            dest_path = resolved_staging / rel_path
+            dest_path = (resolved_staging / rel_path).resolve()
+            # Proteção contra traversal: toda escrita fica estritamente confinada a staging_dir.
+            if not dest_path.is_relative_to(resolved_staging):
+                raise ValueError(
+                    f"Caminho de destino inválido fora de staging_dir: {dest_path}"
+                )
 
             if suffix == ".dfm" and is_binary_dfm(raw):
                 try:

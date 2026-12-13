@@ -86,12 +86,14 @@ flowchart TB
 
 ---
 
-## Instalação (macOS e Linux)
+## Instalação (Linux, Windows e macOS)
 
 ### Pré-requisitos
 
 - **Python 3.11+**
-- **[`uv`](https://docs.astral.sh/uv/)** instalado (`curl -LsSf https://astral.sh/uv/install.sh | sh`)
+- **[`uv`](https://docs.astral.sh/uv/)** instalado:
+  - **Linux / macOS:** `curl -LsSf https://astral.sh/uv/install.sh | sh`
+  - **Windows (PowerShell):** `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
 - **[CodeSteer Atlas](https://github.com/LuisCarlosLopes/codesteer-atlas)** (`atlas-index` + servidor MCP do Atlas) — **fortemente recomendado** para indexar o codebase antes de rodar o Reforge *(siga as instruções de instalação no [repositório do CodeSteer Atlas](https://github.com/LuisCarlosLopes/codesteer-atlas))*
 - *(Para execução das fatias exportadas)* **CodeSteer Squad AI** configurado no projeto alvo
 
@@ -189,7 +191,8 @@ codesteer-reforge klm examples/order-release-reforge --fail-on-regression --min-
 # 3. Rodar a suíte determinística de calibração (1 caso válido + 3 casos com defeitos plantados)
 codesteer-reforge eval
 
-# 4. Abrir o protótipo clicável autocontido no navegador (macOS: open | Linux: xdg-open)
+# 4. Abrir o protótipo clicável autocontido no navegador
+# Linux: xdg-open | Windows (PowerShell): Start-Process | macOS: open
 open examples/order-release-reforge/prototype/index.html
 ```
 
@@ -292,8 +295,8 @@ Todos os comandos de inspeção e validação suportam `--json` para automação
 
 ```text
 codesteer-reforge/
-├── .github/workflows/ci.yml      # CI automatizado (Linux Python 3.11/3.12 + macOS Python 3.12)
-├── .memory-bank/constitution.md  # Princípios arquiteturais invioláveis (P1–P7)
+├── .github/workflows/ci.yml      # CI automatizado (Linux, Windows e macOS — Python 3.11/3.12)
+├── .memory-bank/constitution.md  # Princípios arquiteturais invioláveis (P1–P8)
 ├── .reforge/                     # Fonte canônica distribuída via symlinks para IDEs
 │   ├── skills/                   # 12 skills (init, orchestrator, 4 Discovery, 4 Reimagine, 2 Verification/Handoff)
 │   └── agents/                   # 2 juízes read-only (chesterton-sentinel.md, ux-ergonomics-judge.md)
