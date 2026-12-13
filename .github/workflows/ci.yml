@@ -6,14 +6,18 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   test-and-verify:
     name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -31,10 +35,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           python-version: ${{ matrix.python-version }}
@@ -84,3 +90,20 @@ jobs:
           assert any("adapters/delphi/dfm_parser.py" in n for n in names), "DelphiAdapter ausente no wheel"
           print(f"Wheel verificado com sucesso: {wheel} ({len(names)} arquivos, {len(skills)} skills, {len(agents)} juízes)")
           PY
+
+  ci-gate:
+    name: CI Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [test-and-verify]
+    if: always()
+    steps:
+      - name: Enforce all CI matrix jobs passed
+        env:
+          TEST_RESULT: ${{ needs.test-and-verify.result }}
+        run: |
+          if [ "$TEST_RESULT" != "success" ]; then
+            echo "::error::CI Gate falhou: test-and-verify concluiu com status '$TEST_RESULT'."
+            exit 1
+          fi
+          echo "CI Gate aprovado: toda a matriz Linux/Windows/macOS passou."
