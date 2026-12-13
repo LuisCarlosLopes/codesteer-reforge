@@ -6,6 +6,8 @@ from pathlib import Path
 
 from adapters.base import DetectionResult, SourceAdapter
 from adapters.default_atlas import DefaultAtlasAdapter
+from adapters.delphi import DelphiAdapter
+from adapters.vb6 import VB6Adapter
 
 
 class AdapterRegistry:
@@ -63,7 +65,9 @@ class AdapterRegistry:
 
 
 def create_default_registry() -> AdapterRegistry:
-    """Cria o registro padrão com o adaptador universal do CodeSteer Atlas."""
+    """Cria o registro padrão com DefaultAtlasAdapter e os adaptadores retrocompatíveis (VB6/Delphi)."""
     registry = AdapterRegistry()
     registry.register(DefaultAtlasAdapter())
+    registry.register(VB6Adapter())
+    registry.register(DelphiAdapter())
     return registry

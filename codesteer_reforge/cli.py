@@ -254,8 +254,10 @@ def init_cmd(
         "reforge_dir": str(reforge_dir),
         "state": state,
         "adapter_detection": adapter_result["detection"],
+        "artifacts": adapter_result["artifacts"],
         "screen_count": adapter_result["inventory"]["screen_count"],
         "inventory_written_path": adapter_result.get("inventory_written_path"),
+        "gap_alerts_written_path": adapter_result.get("gap_alerts_written_path"),
     }
 
     if as_json:
@@ -263,7 +265,10 @@ def init_cmd(
         return
 
     detection = adapter_result["detection"]
+    artifacts = adapter_result["artifacts"]
     langs = ", ".join(detection.get("detected_languages") or []) or "nenhuma detectada"
+    converted_count = len(artifacts.get("converted_files") or {})
+    unreadable_count = len(artifacts.get("unreadable_binaries") or [])
     atlas_status = (
         "[green]Índice .code-index encontrado[/green]"
         if atlas_indexed
@@ -276,10 +281,14 @@ def init_cmd(
         f"(confiança {detection['confidence']:.2f})\n"
         f"[bold]Linguagens detectadas:[/bold] {langs}\n"
         f"[bold]CodeSteer Atlas:[/bold] {atlas_status}\n"
+        f"[bold]Arquivos normalizados em staging:[/bold] {converted_count}\n"
+        f"[bold]Binários ilegíveis (GAP):[/bold] {unreadable_count}\n"
         f"[bold]Telas inventariadas:[/bold] {adapter_result['inventory']['screen_count']}"
     )
     if adapter_result.get("inventory_written_path"):
         body += f"\n[bold]Inventário gravado em:[/bold] {adapter_result['inventory_written_path']}"
+    if adapter_result.get("gap_alerts_written_path"):
+        body += f"\n[bold]Alertas GAP gravados em:[/bold] {adapter_result['gap_alerts_written_path']}"
 
     console.print(Panel(body, title="CodeSteer Reforge Inicializado (Read-Only no Legado)", expand=False))
     for warning in detection.get("warnings") or []:
@@ -301,7 +310,7 @@ def adapt_cmd(
         typer.Option(
             "--output",
             "-o",
-            help="Diretório de saída do Reforge (padrão: <repo>/.reforge quando gravar inventário).",
+            help="Diretório de saída do Reforge (padrão: <repo>/.reforge quando houver staging ou inventário).",
         ),
     ] = None,
     adapter: Annotated[
@@ -326,9 +335,8 @@ def adapt_cmd(
 ) -> None:
     """Detecta a stack do legado e extrai inventário de UI via SourceAdapter em modo read-only."""
     resolved_repo = repo.expanduser().resolve()
-    effective_output = output
-    if effective_output is None and write_inventory:
-        effective_output = resolved_repo / ".reforge"
+    # run_adapter só cria .reforge/staging quando requires_staging=True ou write_inventory=True.
+    effective_output = output if output is not None else (resolved_repo / ".reforge")
 
     try:
         result = run_adapter(
@@ -346,17 +354,24 @@ def adapt_cmd(
         return
 
     detection = result["detection"]
+    artifacts = result["artifacts"]
     inventory = result["inventory"]
     langs = ", ".join(detection.get("detected_languages") or []) or "nenhuma detectada"
+    converted_count = len(artifacts.get("converted_files") or {})
+    unreadable_count = len(artifacts.get("unreadable_binaries") or [])
     body = (
         f"[bold]SourceAdapter:[/bold] {result['adapter']} (confiança {detection['confidence']:.2f})\n"
         f"[bold]Repositório:[/bold] {result['repo_path']}\n"
         f"[bold]Linguagens:[/bold] {langs}\n"
         f"[bold]Staging obrigatório:[/bold] {'sim' if detection['requires_staging'] else 'não'}\n"
+        f"[bold]Arquivos normalizados em staging:[/bold] {converted_count}\n"
+        f"[bold]Binários ilegíveis (GAP):[/bold] {unreadable_count}\n"
         f"[bold]Telas inventariadas:[/bold] {inventory['screen_count']}"
     )
     if result.get("inventory_written_path"):
         body += f"\n[bold]Inventário gravado em:[/bold] {result['inventory_written_path']}"
+    if result.get("gap_alerts_written_path"):
+        body += f"\n[bold]Alertas GAP gravados em:[/bold] {result['gap_alerts_written_path']}"
 
     console.print(Panel(body, title="Resultado do SourceAdapter", expand=False))
     for warning in detection.get("warnings") or []:

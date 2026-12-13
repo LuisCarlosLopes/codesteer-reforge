@@ -93,12 +93,51 @@ def to_legacy_screens_dict(
     items: list[LegacyScreenItem],
     project: str,
     adapter_name: str,
+    unreadable_binaries: list[str] | None = None,
 ) -> dict[str, Any]:
     """Serializa uma lista de telas no formato padronizado de discovery/legacy-screens.yaml."""
-    return {
+    payload: dict[str, Any] = {
         "version": 1,
         "project": project,
         "adapter": adapter_name,
         "screen_count": len(items),
         "screens": [item.to_dict() for item in items],
+    }
+    if unreadable_binaries:
+        payload["unreadable_binaries"] = list(unreadable_binaries)
+    return payload
+
+
+def build_unreadable_binary_gap_rules(
+    unreadable_binaries: list[str],
+    project: str,
+    start_index: int = 900,
+) -> dict[str, Any]:
+    """Gera rascunho de entradas GAP compatível com rule-ledger.schema.json para binários ilegíveis."""
+    rules: list[dict[str, Any]] = []
+    for offset, binary_ref in enumerate(sorted(set(unreadable_binaries))):
+        rule_id = f"BR-{start_index + offset:03d}"
+        rules.append(
+            {
+                "id": rule_id,
+                "domain": "binary_dependency_gap",
+                "title": f"Artefato binário sem código-fonte: {binary_ref}",
+                "statement": (
+                    f"O artefato '{binary_ref}' não possui código-fonte legível localmente; "
+                    f"exige triagem humana no Gate 1 para confirmar se contém regras ou relatórios críticos."
+                ),
+                "confidence": "GAP",
+                "ui_impact": False,
+                "origin": {
+                    "source": "code",
+                    "location": f"{binary_ref}:binary",
+                    "legacy_screens": [],
+                },
+                "invariants": [],
+            }
+        )
+    return {
+        "version": 1,
+        "project": project,
+        "rules": rules,
     }

@@ -16,7 +16,7 @@ if __package__ in {None, ""}:
     if str(_ROOT_DIR) not in sys.path:
         sys.path.insert(0, str(_ROOT_DIR))
 
-from adapters.base import to_legacy_screens_dict
+from adapters.base import build_unreadable_binary_gap_rules, to_legacy_screens_dict
 from adapters.registry import AdapterRegistry, create_default_registry
 
 
@@ -61,9 +61,11 @@ def run_adapter(
         items=screens,
         project=resolved_repo.name,
         adapter_name=adapter.name,
+        unreadable_binaries=artifacts.unreadable_binaries or None,
     )
 
     inventory_written_path: str | None = None
+    gap_alerts_written_path: str | None = None
     if write_inventory:
         if resolved_output is None:
             raise ValueError(
@@ -82,6 +84,22 @@ def run_adapter(
         )
         inventory_written_path = str(target_path)
 
+        if artifacts.unreadable_binaries:
+            gap_path = (resolved_output / "discovery" / "unreadable-binaries-gaps.yaml").resolve()
+            if not gap_path.is_relative_to(resolved_output):
+                raise ValueError(
+                    f"Caminho de saída inválido fora de output_dir: {gap_path}"
+                )
+            gap_payload = build_unreadable_binary_gap_rules(
+                unreadable_binaries=artifacts.unreadable_binaries,
+                project=resolved_repo.name,
+            )
+            gap_path.write_text(
+                yaml.safe_dump(gap_payload, sort_keys=False, allow_unicode=True),
+                encoding="utf-8",
+            )
+            gap_alerts_written_path = str(gap_path)
+
     return {
         "repo_path": str(resolved_repo),
         "adapter": adapter.name,
@@ -89,23 +107,31 @@ def run_adapter(
         "artifacts": artifacts.to_dict(),
         "inventory": inventory,
         "inventory_written_path": inventory_written_path,
+        "gap_alerts_written_path": gap_alerts_written_path,
     }
 
 
 def _format_runner_text(result: dict[str, Any]) -> str:
     """Formata o resumo da execução do adaptador para terminal."""
     detection = result["detection"]
+    artifacts = result["artifacts"]
     inventory = result["inventory"]
     languages = ", ".join(detection.get("detected_languages") or []) or "nenhuma detectada"
+    converted_count = len(artifacts.get("converted_files") or {})
+    unreadable = artifacts.get("unreadable_binaries") or []
     lines = [
         f"Source Adapter: {result['adapter']} (confiança: {detection['confidence']:.2f})",
         f"Repositório: {result['repo_path']}",
         f"Linguagens detectadas: {languages}",
         f"Staging obrigatório: {'sim' if detection['requires_staging'] else 'não'}",
+        f"Arquivos normalizados em staging: {converted_count}",
+        f"Binários ilegíveis (GAP): {len(unreadable)}",
         f"Telas legadas inventariadas: {inventory['screen_count']}",
     ]
     if result.get("inventory_written_path"):
         lines.append(f"Inventário gravado em: {result['inventory_written_path']}")
+    if result.get("gap_alerts_written_path"):
+        lines.append(f"Alertas GAP de binários gravados em: {result['gap_alerts_written_path']}")
     warnings = detection.get("warnings") or []
     if warnings:
         lines.append("Avisos:")

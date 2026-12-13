@@ -62,9 +62,9 @@ Este roadmap organiza a construção do **CodeSteer Reforge** em 5 marcos increm
 **Objetivo:** habilitar a leitura e normalização determinística de sistemas desktop clássicos sem modificar o núcleo do Reforge.
 
 ### Tasks do Marco M4
-- [ ] **M4.1 — `adapters/vb6/`:** detecção de `.vbp/.frm/.bas/.cls`, normalização `cp1252 → utf-8` em `.reforge/staging/`, extração de controles e event handlers para `legacy-screens.yaml`, e marcação automática de `.frx`/OCX/ActiveX/Crystal Reports como 🔴 `GAP`.
-- [ ] **M4.2 — `adapters/delphi/`:** detecção de `.dpr/.pas/.dfm`, parser de `.dfm` binário (`TPF0`) → texto em `.reforge/staging/`, normalização de encoding e ligação `TForm` ↔ `.pas` para `legacy-screens.yaml`.
-- [ ] **M4.3 — Testes de regressão com fixtures reais/sintéticas de VB6 e Delphi** garantindo imutabilidade absoluta dos arquivos originais.
+- [x] **M4.1 — `adapters/vb6/`:** detecção de `.vbp/.frm/.bas/.cls`, normalização `cp1252 → utf-8` em `.reforge/staging/`, extração de controles e event handlers para `legacy-screens.yaml`, e marcação automática de `.frx`/OCX/ActiveX/Crystal Reports como 🔴 `GAP`.
+- [x] **M4.2 — `adapters/delphi/`:** detecção de `.dpr/.pas/.dfm`, parser de `.dfm` binário (`TPF0`) → texto em `.reforge/staging/`, normalização de encoding e ligação `TForm` ↔ `.pas` para `legacy-screens.yaml`.
+- [x] **M4.3 — Testes de regressão com fixtures reais/sintéticas de VB6 e Delphi** garantindo imutabilidade absoluta dos arquivos originais.
 
 ---
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -11,22 +12,28 @@ from adapters.base import DetectionResult, LegacyScreenItem, NormalizedArtifacts
 from adapters.default_atlas import DefaultAtlasAdapter
 from adapters.registry import AdapterRegistry, create_default_registry
 from scripts import adapter_runner
-from tests.conftest import read_yaml_file, snapshot_directory_hashes
+from tests.conftest import REPO_ROOT, read_yaml_file, snapshot_directory_hashes
+
+# Expressão regular para detectar acoplamento indevido a stacks legadas no núcleo (violação de P7).
+_FORBIDDEN_CORE_STACK_PATTERN: re.Pattern[str] = re.compile(
+    r"(?:\bvb6\b|\bdelphi\b|\.(?:vbp|frm|dfm|dpr|fmx)\b)",
+    re.IGNORECASE,
+)
 
 
-class SyntheticVb6Adapter:
-    """Adaptador customizado sintético para provar extensibilidade P7 sem alterar o núcleo."""
+class SyntheticCobolAdapter:
+    """Adaptador customizado sintético (4º adaptador) para provar extensibilidade P7."""
 
-    name: str = "synthetic_vb6"
+    name: str = "synthetic_cobol"
 
     def detect(self, repo_path: Path) -> DetectionResult:
-        """Detecta arquivos .vbp/.frm no repositório alvo."""
-        has_vbp = any(repo_path.rglob("*.vbp"))
+        """Detecta programas COBOL (.cbl) no repositório alvo com alta confiança."""
+        has_cobol = any(repo_path.rglob("*.cbl"))
         return DetectionResult(
             adapter_name=self.name,
-            matched=has_vbp,
-            confidence=0.95 if has_vbp else 0.0,
-            detected_languages=["vb6"] if has_vbp else [],
+            matched=has_cobol,
+            confidence=0.98 if has_cobol else 0.0,
+            detected_languages=["cobol"] if has_cobol else [],
             requires_staging=True,
             warnings=[],
         )
@@ -35,28 +42,29 @@ class SyntheticVb6Adapter:
         """Grava uma cópia normalizada apenas em staging_dir sem tocar no legado."""
         staging_dir.mkdir(parents=True, exist_ok=True)
         converted: dict[str, str] = {}
-        for frm in sorted(repo_path.rglob("*.frm")):
-            rel = frm.relative_to(repo_path)
+        for cbl in sorted(repo_path.rglob("*.cbl")):
+            rel = cbl.relative_to(repo_path)
             target = staging_dir / rel
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(frm.read_text(encoding="utf-8"), encoding="utf-8")
+            target.write_text(cbl.read_text(encoding="utf-8"), encoding="utf-8")
             converted[rel.as_posix()] = target.relative_to(staging_dir).as_posix()
         return NormalizedArtifacts(
             working_root=staging_dir,
             converted_files=converted,
-            unreadable_binaries=["legacy_report.rpt"],
+            unreadable_binaries=["PAYROLL.LOAD"],
         )
 
     def extract_ui_inventory(self, working_root: Path) -> list[LegacyScreenItem]:
-        """Retorna inventário determinístico sintético a partir de staging."""
+        """Retorna inventário determinístico sintético de mapa BMS/CICS a partir de staging."""
+        _ = working_root
         return [
             LegacyScreenItem(
                 screen_id="SCR-001",
-                title="frmOrderRelease",
-                source_path="frmOrderRelease.frm",
-                component_count=12,
-                event_handlers=["cmdApprove_Click"],
-                referenced_tables=["orders"],
+                title="BMS Order Release Map",
+                source_path="ORDERREL.cbl",
+                component_count=8,
+                event_handlers=["PF3_RETURN", "ENTER_APPROVE"],
+                referenced_tables=["ORDERS"],
             )
         ]
 
@@ -139,24 +147,29 @@ def test_default_atlas_extract_ui_inventory_extracts_six_screens(
 
 
 def test_adapter_registry_custom_adapter_extensibility_and_detect_best(tmp_path: Path) -> None:
-    """Prova extensibilidade P7: registra adaptador customizado e seleciona maior confiança."""
-    vb6_repo = tmp_path / "legacy-vb6"
-    vb6_repo.mkdir()
-    (vb6_repo / "OrderApp.vbp").write_text("Type=Exe\n", encoding="utf-8")
-    (vb6_repo / "frmOrderRelease.frm").write_text("Begin VB.Form frmOrderRelease\nEnd\n", encoding="utf-8")
+    """Prova extensibilidade P7: registro padrão + 4º adaptador customizado selecionando maior confiança."""
+    cobol_repo = tmp_path / "legacy-cobol"
+    cobol_repo.mkdir()
+    (cobol_repo / "ORDERREL.cbl").write_text(
+        "       IDENTIFICATION DIVISION.\n       PROGRAM-ID. ORDERREL.\n",
+        encoding="utf-8",
+    )
 
     registry: AdapterRegistry = create_default_registry()
-    custom = SyntheticVb6Adapter()
+    assert registry.list_adapters() == ["default_atlas", "vb6", "delphi"]
+
+    custom = SyntheticCobolAdapter()
     assert isinstance(custom, SourceAdapter)
     registry.register(custom)
 
-    assert registry.list_adapters() == ["default_atlas", "synthetic_vb6"]
-    best_adapter, detection = registry.detect_best(vb6_repo)
-    assert best_adapter.name == "synthetic_vb6"
-    assert detection.confidence == pytest.approx(0.95)
+    assert registry.list_adapters() == ["default_atlas", "vb6", "delphi", "synthetic_cobol"]
+    best_adapter, detection = registry.detect_best(cobol_repo)
+    assert best_adapter.name == "synthetic_cobol"
+    assert detection.confidence == pytest.approx(0.98)
+    assert detection.detected_languages == ["cobol"]
     assert detection.requires_staging is True
 
-    # Repositório sem .vbp cai graciosamente no default_atlas.
+    # Repositório TypeScript moderno cai graciosamente no default_atlas.
     modern_repo = tmp_path / "modern-ts"
     modern_repo.mkdir()
     (modern_repo / "index.ts").write_text("export const x = 1;\n", encoding="utf-8")
@@ -166,7 +179,38 @@ def test_adapter_registry_custom_adapter_extensibility_and_detect_best(tmp_path:
 
     # Adaptador com requires_staging=True sem output_dir deve ser bloqueado (proteção P3).
     with pytest.raises(ValueError, match="exige staging"):
-        adapter_runner.run_adapter(vb6_repo, output_dir=None, registry=registry)
+        adapter_runner.run_adapter(cobol_repo, output_dir=None, registry=registry)
+
+
+def test_p7_core_is_language_agnostic_no_vb6_or_delphi_coupling() -> None:
+    """Guarda arquitetural P7: scripts/, codesteer_reforge/ e schemas/ não acoplam vb6 ou delphi."""
+    protected_dirs = (
+        REPO_ROOT / "scripts",
+        REPO_ROOT / "codesteer_reforge",
+        REPO_ROOT / "schemas",
+    )
+    inspected_files = 0
+    violations: list[str] = []
+
+    for base_dir in protected_dirs:
+        assert base_dir.is_dir(), f"Diretório protegido ausente: {base_dir}"
+        for path in sorted(base_dir.rglob("*")):
+            if not path.is_file() or "__pycache__" in path.parts:
+                continue
+            if path.suffix.lower() not in {".py", ".json", ".yaml", ".yml"}:
+                continue
+            inspected_files += 1
+            rel_path = path.relative_to(REPO_ROOT).as_posix()
+            for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+                match = _FORBIDDEN_CORE_STACK_PATTERN.search(line)
+                if match is not None:
+                    violations.append(f"{rel_path}:{line_no} -> '{match.group(0)}' em: {line.strip()}")
+
+    assert inspected_files > 0
+    assert violations == [], (
+        "Violação da Regra P7 (núcleo agnóstico de linguagem): encontradas referências "
+        f"acopladas a stacks legadas fora de adapters/:\n" + "\n".join(violations)
+    )
 
 
 def test_adapter_runner_preserves_legacy_repo_sha256_immutability(
