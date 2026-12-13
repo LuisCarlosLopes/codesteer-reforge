@@ -1,6 +1,6 @@
 # Roadmap de Implementação — CodeSteer Reforge
 
-Este roadmap organiza a construção do **CodeSteer Reforge** em 5 marcos incrementais (`M0` a `M4`), desenhados para serem executados diretamente via **CodeSteer Squad AI**.
+Este roadmap organiza a construção do **CodeSteer Reforge** em 5 marcos incrementais (`M0` a `M4`), desenhados para execução incremental com validação determinística em qualquer harness ou fluxo de engenharia.
 
 ---
 
@@ -45,16 +45,16 @@ Este roadmap organiza a construção do **CodeSteer Reforge** em 5 marcos increm
 
 ---
 
-## M3 — Fases 3 e 4: Oráculo de Paridade, Juízes Adversariais e Handoff CodeSteer Squad AI
-**Objetivo:** fechar a malha de confiança (Gate 2) e exportar *Thin Slices* prontas para o loop do **CodeSteer Squad AI**.
+## M3 — Fases 3 e 4: Oráculo de Paridade, Juízes Adversariais e Handoff Agnóstico de *Thin Slices*
+**Objetivo:** fechar a malha de confiança (Gate 2) e exportar *Thin Slices* autossuficientes prontas para implementação em **qualquer harness, IDE agêntica ou equipe de engenharia**.
 
 ### Tasks do Marco M3
 - [x] **M3.1 — Juízes independentes read-only (`.reforge/agents/`):** implementar `chesterton-sentinel.md` e `ux-ergonomics-judge.md` com critérios objetivos de `PASS` / `WARN` / `BLOCK`.
 - [x] **M3.2 — `parity-architect`:** gerar `parity-matrix.yaml` e cenários em `parity-tests/*.feature` (*Characterization*, *Invariants*, *Outcome Parity*, *Intended Divergence*).
-- [x] **M3.3 — `slice-packager` + comando `codesteer-reforge export-squad`:** materializar dossiê da fatia diretamente na estrutura `.memory-bank/` do **CodeSteer Squad AI** (conforme `docs/integracao-squad-ai.md`) e suportar fechamento do Gate 3.
+- [x] **M3.3 — `slice-packager` + comando `codesteer-reforge export`:** materializar dossiê universal da fatia (`HANDOFF.md`, `manifest.yaml`, `prd.md`, `spec.md`, `architecture.md`, `workspace-spec.md`, `prototype/`, `adrs/`, `constitution.md`) em formato padrão `generic` (`reforge-handoff/`), `--output-dir` customizado ou `--format memory-bank` (conforme `docs/handoff-thin-slices.md`) e suportar fechamento do Gate 3.
 - [x] **M3.4 — Suíte `evals/` com defeitos plantados:** criar no mínimo 3 casos de teste com falhas plantadas (regra `PRESERVE` omitida na fusão `N → M`, transição ilegal exposta sem guarda de estado, regressão KLM por perda de atalhos) validando que os juízes e o `ledger_check.py` bloqueiam 100% dos casos defeituosos.
 
-**Critério de Aceite do M3:** exportar uma *Thin Slice* completa do projeto piloto para `.memory-bank/` e iniciar o fluxo `$squad-codesteer` no projeto alvo sem precisar reescrever especificações manualmente.
+**Critério de Aceite do M3:** exportar uma *Thin Slice* completa do projeto piloto via `codesteer-reforge export` e iniciar sua implementação em qualquer harness/IDE alvo diretamente a partir de `HANDOFF.md` sem precisar reescrever especificações manualmente.
 
 ---
 
@@ -70,4 +70,4 @@ Este roadmap organiza a construção do **CodeSteer Reforge** em 5 marcos increm
 
 ## Sugestão de Primeiro Projeto Piloto (Pós-M3)
 
-Para o primeiro teste end-to-end antes do M4, recomenda-se escolher um projeto web/API interno já em stack moderna (ex.: React/Next.js + Node/Python/C#) que possua **um módulo com fluxo fragmentado (4–8 páginas/modais de cadastro/aprovação)** e regras de negócio claras, permitindo validar toda a esteira **Atlas → Reforge → CodeSteer Squad AI** em ciclo curto.
+Para o primeiro teste end-to-end antes do M4, recomenda-se escolher um projeto web/API interno já em stack moderna (ex.: React/Next.js + Node/Python/C#) que possua **um módulo com fluxo fragmentado (4–8 páginas/modais de cadastro/aprovação)** e regras de negócio claras, permitindo validar toda a esteira **Atlas → Reforge → Implementação da Thin Slice (em qualquer harness)** em ciclo curto.

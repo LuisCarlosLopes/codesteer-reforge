@@ -7,7 +7,7 @@ description: Fase 2 (Re-imagination To-Be) — Projeta ergonomia sob Postura Sob
 
 ## Objetivo
 
-Projetar a ergonomia detalhada de cada workspace consolidado sob **Postura Soberana** (alta densidade informacional e velocidade de *power user*), provar matematicamente o ganho operacional via **orçamento KLM-GOMS** (`scripts/klm_calc.py`) e materializar um **protótipo HTML/JS clicável autocontido** em `.reforge/prototype/index.html` para validação real pelo usuário no **Gate 2 HITL** antes de qualquer linha de código de produção no **CodeSteer Squad AI**.
+Projetar a ergonomia detalhada de cada workspace consolidado sob **Postura Soberana** (alta densidade informacional e velocidade de *power user*), provar matematicamente o ganho operacional via **orçamento KLM-GOMS** (`scripts/klm_calc.py`) e materializar um **protótipo HTML/JS clicável autocontido** em `.reforge/prototype/index.html` para validação real pelo usuário no **Gate 2 HITL** antes de qualquer linha de código de produção na stack alvo.
 
 ---
 
@@ -129,7 +129,7 @@ Sincronize eventuais novos atalhos em `.reforge/reimagine/ux-consolidation-map.y
 1. **Nunca calcular KLM manualmente no texto:** todo tempo total e ganho percentual citado nos documentos deve vir da saída determinística de `codesteer-reforge klm` (`scripts/klm_calc.py`).
 2. **Protótipo real, nunca wireframe estático sem interação:** `.reforge/prototype/index.html` deve rodar offline ao ser aberto no browser e exercitar de fato o fluxo keyboard-first, o density toggle e as *state guards*.
 3. **Sem conflito de teclado ignorado:** todo atalho propenso a conflito (`F2`, `F5`/`Ctrl+R`, `Ctrl+F`, `Ctrl+K`) precisa de mitigação explícita na spec, em `ux-consolidation-map.yaml` e no código JS do protótipo.
-4. **Nenhum código de produção no projeto alvo:** o protótipo vive isolado em `.reforge/prototype/index.html`; a implementação real só acontece depois do Gate 2, no **CodeSteer Squad AI**.
+4. **Nenhum código de produção no projeto alvo:** o protótipo vive isolado em `.reforge/prototype/index.html`; a implementação real só acontece depois do Gate 2, no harness ou fluxo de implementação escolhido pelo time.
 
 ---
 

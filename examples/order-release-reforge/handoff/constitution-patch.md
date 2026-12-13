@@ -1,6 +1,6 @@
-# Patch de Constituição — Handoff CodeSteer Reforge → CodeSteer Squad AI
+# Patch de Constituição — Handoff Agnóstico CodeSteer Reforge
 
-Incorporar estas cláusulas permanentes em `.memory-bank/constitution.md` do projeto alvo antes de iniciar o loop `$squad-codesteer`.
+Incorporar estas cláusulas permanentes em `constitution.md` do pacote de handoff do projeto alvo antes de iniciar a implementação em qualquer harness, IDE ou fluxo de engenharia.
 
 ---
 
@@ -29,4 +29,4 @@ Incorporar estas cláusulas permanentes em `.memory-bank/constitution.md` do pro
 
 ## 3. Governança de Divergências Intencionais
 
-- Os ADRs `ADR-reforge-DIV-001.md` e `ADR-reforge-DIV-002.md` representam melhorias deliberadamente aprovadas pelos stakeholders no Gate 1/2. O `architect`, `implementer` e `code-reviewer` do **CodeSteer Squad AI** **não** devem revertê-las em nome de "parecer com o legado".
+- Os ADRs `ADR-reforge-DIV-001.md` e `ADR-reforge-DIV-002.md` representam melhorias deliberadamente aprovadas pelos stakeholders no Gate 1/2. Nenhum agente, harness ou desenvolvedor responsável pela arquitetura, implementação ou code review deve revertê-las em nome de "parecer com o legado".

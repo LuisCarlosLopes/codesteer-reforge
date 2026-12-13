@@ -1,6 +1,6 @@
 # Exemplo Ponta-a-Ponta: Consolidação de 6 Telas + Shadow IT em 1 Workspace
 
-Este exemplo concreto mostra como os artefatos do **CodeSteer Reforge** se conectam desde a descoberta até a exportação de uma fatia para o **CodeSteer Squad AI**.
+Este exemplo concreto mostra como os artefatos do **CodeSteer Reforge** se conectam desde a descoberta até a exportação de uma *Thin Slice* agnóstica pronta para implementação em qualquer harness ou equipe.
 
 **Cenário:** módulo legado de **Liberação de Pedidos B2B** composto por 6 telas separadas (`SCR-001` a `SCR-006`) e 1 planilha paralela de conferência manual (`SH-001`).
 
@@ -190,4 +190,4 @@ coverage:
     scenarios: ["Calcular margem liquida identica a planilha de referencia"]
 ```
 
-Quando o `ledger_check.py` confirma fechamento 100% e os Juízes (`chesterton-sentinel` e `ux-ergonomics-judge`) retornam `PASS`, o `slice-packager` exporta a fatia `001-order-release` diretamente para `.memory-bank/specs/001-order-release/` do **CodeSteer Squad AI**.
+Quando o `ledger_check.py` confirma fechamento 100% e os Juízes (`chesterton-sentinel` e `ux-ergonomics-judge`) retornam `PASS`, o `slice-packager` e `codesteer-reforge export` materializam a fatia `001-order-release` em `reforge-handoff/slices/001-order-release/` (ou no `--output-dir` / `--format` escolhido) pronta para implementação em qualquer harness ou fluxo de engenharia.

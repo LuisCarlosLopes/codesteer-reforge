@@ -20,7 +20,12 @@ from codesteer_reforge.paths import (
     resolve_reforge_dir,
     validate_module_slug,
 )
-from codesteer_reforge.squad_exporter import ExportPreconditionError, export_slice_to_squad
+from codesteer_reforge.slice_exporter import (
+    DEFAULT_EXPORT_FORMAT,
+    VALID_EXPORT_FORMATS,
+    ExportPreconditionError,
+    export_slice,
+)
 from scripts._platform import configure_utf8_stdio
 from scripts.adapter_runner import run_adapter
 from scripts.klm_calc import evaluate_klm_budget, format_klm_markdown
@@ -67,7 +72,8 @@ app = typer.Typer(
     name="codesteer-reforge",
     help=(
         "CLI determinística do CodeSteer Reforge — engenharia reversa, reimaginação "
-        "de domínio/UX, verificação de paridade e handoff para o CodeSteer Squad AI."
+        "de domínio/UX, verificação de paridade e handoff agnóstico de Thin Slices "
+        "para qualquer harness ou fluxo de implementação."
     ),
     no_args_is_help=True,
     rich_markup_mode="rich",
@@ -1014,8 +1020,8 @@ def advance_cmd(
     )
 
 
-@app.command("export-squad")
-def export_squad_cmd(
+@app.command("export")
+def export_cmd(
     slice_slug: Annotated[
         str,
         typer.Option(
@@ -1029,9 +1035,25 @@ def export_squad_cmd(
         typer.Option(
             "--target",
             "-t",
-            help="Diretório raiz do projeto alvo onde .memory-bank/ será populado.",
+            help="Diretório raiz do projeto alvo onde o dossiê da Thin Slice será exportado.",
         ),
     ],
+    export_format: Annotated[
+        str,
+        typer.Option(
+            "--format",
+            "-f",
+            help=f"Layout de exportação: {', '.join(VALID_EXPORT_FORMATS)} (padrão: {DEFAULT_EXPORT_FORMAT}).",
+        ),
+    ] = DEFAULT_EXPORT_FORMAT,
+    output_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--output-dir",
+            "-o",
+            help="Subdiretório relativo ao projeto alvo (ou caminho absoluto) para gravar o pacote (padrão: reforge-handoff/ ou .memory-bank/).",
+        ),
+    ] = None,
     repo: Annotated[
         Path,
         typer.Option(
@@ -1060,14 +1082,16 @@ def export_squad_cmd(
         typer.Option("--json", help="Emite o relatório da exportação em formato JSON."),
     ] = False,
 ) -> None:
-    """Exporta uma Thin Slice validada diretamente para .memory-bank/ do CodeSteer Squad AI."""
+    """Exporta uma Thin Slice validada em formato autossuficiente e agnóstico de harness."""
     reforge_dir = _resolve_cli_reforge_dir(repo, module)
 
     try:
-        report = export_slice_to_squad(
+        report = export_slice(
             reforge_dir=reforge_dir,
             slice_slug=slice_slug,
             target_project=target,
+            export_format=export_format,
+            output_dir=output_dir,
             force=force,
             module=validate_module_slug(module) if module is not None else None,
         )
@@ -1089,16 +1113,18 @@ def export_squad_cmd(
     body = (
         f"{module_line}"
         f"[bold]Fatia exportada:[/bold] [cyan]{report.slice_slug}[/cyan]\n"
-        f"[bold]Destino .memory-bank/:[/bold] {report.target_memory_bank}\n"
+        f"[bold]Formato:[/bold] {report.export_format}\n"
+        f"[bold]Diretório raiz de saída:[/bold] {report.output_dir}\n"
+        f"[bold]Diretório da fatia:[/bold] {report.slice_output_dir}\n"
         f"[bold]Arquivos gerados:[/bold] {len(report.written_files)}"
     )
-    console.print(Panel(body, title="Handoff Concluído → CodeSteer Squad AI", expand=False))
+    console.print(Panel(body, title="Handoff de Thin Slice Concluído", expand=False))
 
-    files_table = Table(title="Artefatos Gravados em .memory-bank/")
+    files_table = Table(title="Artefatos Gravados no Projeto Alvo")
     files_table.add_column("Caminho Relativo", style="green")
     for path in report.written_files:
         try:
-            rel_label = f".memory-bank/{path.relative_to(report.target_memory_bank).as_posix()}"
+            rel_label = path.relative_to(report.output_dir).as_posix()
         except ValueError:
             rel_label = str(path)
         files_table.add_row(rel_label)
@@ -1107,12 +1133,14 @@ def export_squad_cmd(
     for warning in report.warnings:
         console.print(f"[yellow]Aviso:[/yellow] {warning}")
 
+    handoff_file = report.slice_output_dir / "HANDOFF.md"
     console.print(
-        "\n[bold]Próximo passo no projeto alvo (CodeSteer Squad AI):[/bold]\n"
-        f"  1. Criar worktree isolado para [cyan]{report.slice_slug}[/cyan] e rodar "
-        "[cyan]atlas-index --workspace .[/cyan]\n"
-        f"  2. Acionar [cyan]$squad-codesteer[/cyan] apontando para "
-        f"[cyan].memory-bank/specs/{report.slice_slug}/[/cyan]"
+        "\n[bold]Próximo passo no projeto alvo (qualquer harness, IDE ou equipe):[/bold]\n"
+        f"  1. Crie uma branch/worktree dedicada para [cyan]{report.slice_slug}[/cyan]\n"
+        f"  2. Aponte seu harness de implementação (Claude Code, Cursor, Codex, Antigravity, Copilot, Kiro ou outro) para "
+        f"[cyan]{handoff_file}[/cyan]\n"
+        f"  3. Após validar 100% dos testes de paridade e `workspace-spec.md`, registre o Gate 3:\n"
+        f"     [cyan]codesteer-reforge gate gate_3 --repo {repo} --slice {report.slice_slug} --approved-by \"<nome>\"[/cyan]"
     )
 
 

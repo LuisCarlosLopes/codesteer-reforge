@@ -27,12 +27,14 @@ Registro das decisões estruturantes que governam o desenho e a implementação 
 
 ---
 
-## ADR-003 — Handoff Nativo para o CodeSteer Squad AI
-- **Status:** Aceito
-- **Contexto:** O usuário já utiliza o **CodeSteer Squad AI** como harness principal de desenvolvimento agêntico (`PO → Architect → Planner → Implementer → Verifier`). Criar outro loop completo de implementação dentro do Reforge geraria duplicação e conflito de estado.
-- **Decisão:** O Reforge encerra sua responsabilidade na entrega de dossiês de *Thin Slices* formatados nativamente para o `.memory-bank/` do **CodeSteer Squad AI** (`constitution.md`, `adrs/`, `specs/{slug}/prd.md`, `spec.md`, `architecture.md`, `workspace-spec.md`, `state.yaml`).
-- **Alternativas descartadas:** Construir um agente implementador próprio dentro do Reforge.
-- **Consequências:** Cada ferramenta mantém foco único: Atlas indexa, Reforge reimagina e prova paridade, Squad AI implementa com rastreabilidade até o PR.
+## ADR-003 — Handoff Agnóstico de Harness via Dossiês Universais de *Thin Slices*
+- **Status:** Aceito (Revisado para desacoplamento total de harness)
+- **Contexto:** Equipes e desenvolvedores utilizam diferentes harnesses de codificação agêntica, IDEs (Claude Code, Cursor, Codex, Antigravity, Copilot, Kiro), frameworks *spec-driven* ou fluxos tradicionais de engenharia. Vincular a saída do Reforge exclusivamente a um harness específico limitaria a adoção e criaria acoplamento desnecessário; por outro lado, embutir um loop completo de implementação dentro do Reforge geraria duplicação de responsabilidades.
+- **Decisão:** O Reforge encerra sua responsabilidade na entrega de dossiês autossuficientes e agnósticos de *Thin Slices* via `codesteer-reforge export` (`constitution.md`, `adrs/`, `slices/<slug>/HANDOFF.md`, `manifest.yaml`, `prd.md`, `spec.md`, `architecture.md`, `workspace-spec.md`, `prototype/index.html`, `contracts/`, `acceptance.feature`, `characterization-cases.yaml`). O layout padrão é `generic` (`reforge-handoff/slices/<slug>/`), com suporte configurável a `--output-dir` e ao layout opcional `--format memory-bank` para projetos que adotem a convenção `.memory-bank/`.
+- **Alternativas descartadas:**
+  - Vincular o export exclusivamente a um único harness ou diretório proprietário;
+  - Construir um agente implementador próprio dentro do Reforge.
+- **Consequências:** Cada camada mantém foco único e livre de *lock-in*: Atlas indexa (opcional/recomendado), Reforge reimagina e prova paridade, e **qualquer harness, IDE ou equipe** pode implementar cada *Thin Slice* até o PR e fechar o Gate 3 por evidências objetivas de *Outcome Parity*.
 
 ---
 

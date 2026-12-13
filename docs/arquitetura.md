@@ -15,12 +15,12 @@ flowchart LR
     Atlas["CodeSteer Atlas MCP - AST, SQL, Git, Grafo de Impacto"]
     FR["CodeSteer File Reader MCP - Leitura cirurgica de Markdown e tasks"]
     Reforge["CodeSteer Reforge - Discovery + Reimaginacao + Paridade"]
-    Squad["CodeSteer Squad AI - PO, Architect, Planner, Implementer, QA"]
+    Harness["Qualquer Harness de Implementacao, IDE Agentica ou Equipe Humana"]
 
     Atlas -- "Consultas de subgrafo sob demanda" --> Reforge
-    Reforge -- "Dossie de Thin Slices em .memory-bank/" --> Squad
-    FR -. "Gestao de memoria e tasks" .-> Squad
-    Squad -. "Feedback de entrega por fatia" .-> Reforge
+    Reforge -- "Dossie universal de Thin Slices (HANDOFF.md + manifest.yaml)" --> Harness
+    FR -. "Leitura cirurgica de specs" .-> Reforge
+    Harness -. "Evidencias de Outcome Parity (Gate 3)" .-> Reforge
 ```
 
 ---
@@ -66,7 +66,7 @@ flowchart TB
     end
 
     subgraph F4["Fase 4 - Empacotamento e Handoff"]
-        A10["10. Slice Packager - Gera pacotes prontos para .memory-bank/ do Squad AI"]
+        A10["10. Slice Packager - Gera pacotes universais de Thin Slices para qualquer harness"]
     end
 
     L0 --> F1
@@ -108,10 +108,10 @@ flowchart TB
 | **`ux-ergonomics-judge`** *(Juiz 2 — read-only)* | Audita densidade informacional, conflitos de teclado no browser (`F2`, `F5`, `Ctrl+F`), completude de navegação por teclado e ganho KLM real. | Veredito **`PASS` / `WARN` / `BLOCK`**. | `.reforge/verification/ux-judgement.md` |
 | **`parity-architect`** | Projeta o oráculo de **Outcome Parity**: *Characterization Tests* de domínio, *Property-Based Tests* de invariantes e cenários Gherkin. | Exclui itens registrados em `intended-divergence-log.md`. | `.reforge/verification/parity-matrix.yaml`, `parity-tests/*.feature` |
 
-### 4.5 Fase 4 — *Squad AI Handoff* (1 Agente)
+### 4.5 Fase 4 — *Slice Packaging & Handoff* (1 Agente)
 | Agente | Responsabilidade | Artefatos Gerados |
 | --- | --- | --- |
-| **`slice-packager`** | Empacota cada *Thin Slice* em dossiê autossuficiente compatível com `.memory-bank/` do **CodeSteer Squad AI**. | `.reforge/handoff/slices/<NNN>-<slug>/*` |
+| **`slice-packager`** | Empacota cada *Thin Slice* em dossiê autossuficiente e agnóstico de harness de implementação (`HANDOFF.md`, `manifest.yaml`, contratos, specs e testes de paridade). | `.reforge/handoff/slices/<NNN>-<slug>/*` |
 
 ### 4.6 Scripts Determinísticos Python (`scripts/`)
 1. **`trace.py`**: gerencia `.reforge/state.json`, grava eventos estruturados em `.reforge/trace.jsonl` com timestamps reais do sistema e valida pré-condições físicas antes de avançar de fase.
@@ -161,7 +161,7 @@ codesteer-reforge/
 ├── .reforge/                 # Fonte canonica distribuida via symlinks para IDEs
 │   ├── skills/
 │   └── agents/
-├── codesteer_reforge/        # CLI Typer (install, status, check, klm, export-squad)
+├── codesteer_reforge/        # CLI Typer (install, status, check, klm, export)
 ├── tests/
 └── evals/
 ```

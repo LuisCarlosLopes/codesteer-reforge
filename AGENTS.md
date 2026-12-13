@@ -4,12 +4,12 @@ Instruções permanentes para agentes de IA e desenvolvedores atuando neste repo
 
 ## 1. Identidade e Propósito do Repositório
 
-O **CodeSteer Reforge** é um framework de engenharia reversa, reimaginação de domínio e UX, e verificação de paridade comportamental para modernização de sistemas legados. Ele opera entre duas peças do ecossistema CodeSteer:
+O **CodeSteer Reforge** é um framework de engenharia reversa, reimaginação de domínio e UX, e verificação de paridade comportamental para modernização de sistemas legados. Ele opera com fronteiras claras e saída **agnóstica de harness de implementação**:
 
-- **Entrada estrutural (Camada 0):** **CodeSteer Atlas** (via MCP) fornece índice AST, SQL, histórico Git e grafo de dependências.
-- **Saída executável (Handoff):** **CodeSteer Squad AI** recebe fatias verticais (*Thin Slices*) em `.memory-bank/` e executa planejamento detalhado, implementação, review e QA até o PR.
+- **Entrada estrutural (Camada 0):** **CodeSteer Atlas** (via MCP, opcional/recomendado) e **CodeSteer File Reader MCP** fornecem índice AST, SQL, histórico Git, grafo de dependências e leitura cirúrgica de especificações.
+- **Saída executável (Handoff Agnóstico):** pacotes autossuficientes de fatias verticais (*Thin Slices*) exportados via `codesteer-reforge export`, consumíveis por **qualquer harness agêntico de implementação** (Claude Code, Cursor, Codex, Antigravity, Copilot, Kiro, frameworks *spec-driven* ou equipe de engenharia humana).
 
-> **Restrição de ecossistema:** este projeto **não** usa nem referencia outros harnesses fora da tríade **CodeSteer Atlas + CodeSteer File Reader MCP + CodeSteer Reforge + CodeSteer Squad AI**.
+> **Princípio de desacoplamento:** o Reforge **não** acopla suas fatias nem suas skills canônicas a um harness específico de codificação. O export padrão (`--format generic`) gera um dossiê universal em `reforge-handoff/slices/<slug>/` (com suporte opcional a `--output-dir` customizado e `--format memory-bank`).
 
 ---
 
@@ -36,7 +36,7 @@ O **CodeSteer Reforge** é um framework de engenharia reversa, reimaginação de
 3. **Imutabilidade absoluta do projeto legado analisado:** quando o Reforge estiver rodando sobre um projeto legado alvo, toda escrita deve ficar estritamente confinada a `.reforge/` (e ao diretório de handoff exportado quando explicitamente autorizado pelo usuário). Nunca alterar arquivos do código legado.
 4. **Núcleo agnóstico de linguagem:** nenhuma regra específica de VB6, Delphi, TypeScript ou Python pode vazar para o core ou para os schemas. Particularidades de stacks antigas entram exclusivamente via interface `SourceAdapter` em `adapters/`.
 5. **Reengenharia de UX obrigatória (proibição de cópia 1:1 de tela):** a camada de interface nunca deve ser traduzida 1:1 sem passagem por *Event Storming* (*Read Models*) + OOUX (ORCA) + orçamento KLM-GOMS + protótipo clicável.
-6. **Não duplicar o CodeSteer Squad AI:** o Reforge produz especificações reimaginadas, contratos, protótipo UX, testes de paridade e dossiês de *Thin Slice*; ele não substitui `planner`, `implementer`, `code-reviewer` ou `verifier` do Squad AI.
+6. **Agnóstico de harness de implementação:** o Reforge produz especificações reimaginadas, contratos, protótipo UX, testes de paridade e dossiês universais de *Thin Slice* prontos para execução em **qualquer harness, IDE agêntica ou fluxo de engenharia**; ele não impõe um harness específico de codificação nem duplica loops de implementação/code-review/PR.
 7. **Portabilidade Linux e Windows (P8):** todos os scripts (`scripts/`), CLI (`codesteer_reforge/`), adapters (`adapters/`) e testes devem executar de forma idêntica em **Linux** e **Windows** (e macOS), sem depender de comandos exclusivos de shell POSIX, tratando `stdout`/`stderr` UTF-8 e oferecendo fallback determinístico quando *symlinks* não estiverem habilitados no Windows.
 
 ---
@@ -47,7 +47,7 @@ Antes de implementar qualquer módulo, consulte:
 1. [`.memory-bank/constitution.md`](.memory-bank/constitution.md) — princípios invioláveis do projeto.
 2. [`docs/arquitetura.md`](docs/arquitetura.md) — desenho das 4 fases, agentes, juízes e scripts.
 3. [`docs/roadmap-implementacao.md`](docs/roadmap-implementacao.md) — sequência exata de marcos (`M0` → `M4`).
-4. [`docs/integracao-squad-ai.md`](docs/integracao-squad-ai.md) — formato exato do pacote de saída.
+4. [`docs/handoff-thin-slices.md`](docs/handoff-thin-slices.md) — formato exato do pacote agnóstico de saída.
 5. [`schemas/`](schemas/) — contratos JSON Draft 2020-12 que os scripts Python devem validar.
 
 ---

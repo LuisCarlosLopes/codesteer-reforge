@@ -19,7 +19,7 @@ from codesteer_reforge.installer import (
     install_reforge_assets,
 )
 from codesteer_reforge.paths import validate_module_slug
-from codesteer_reforge.squad_exporter import export_slice_to_squad
+from codesteer_reforge.slice_exporter import export_slice
 from scripts import adapter_runner, klm_calc, ledger_check, trace
 from scripts._platform import configure_utf8_stdio, strip_windows_extended_prefix
 from tests.conftest import CANONICAL_REFORGE_DIR, EXAMPLE_ORDER_RELEASE_DIR, REPO_ROOT
@@ -228,7 +228,7 @@ def test_generated_artifacts_use_deterministic_lf_newlines(
     synthetic_legacy_repo: Path,
     tmp_path: Path,
 ) -> None:
-    """Garante que artefatos gerados por trace, adapter_runner e squad_exporter sempre usam LF (\\n)."""
+    """Garante que artefatos gerados por trace, adapter_runner e slice_exporter sempre usam LF (\\n)."""
     reforge_dir = synthetic_legacy_repo / ".reforge"
     trace.initialize_state(
         reforge_dir=reforge_dir,
@@ -243,7 +243,7 @@ def test_generated_artifacts_use_deterministic_lf_newlines(
         write_inventory=True,
     )
     target_app = tmp_path / "target-lf"
-    export_slice_to_squad(
+    export_slice(
         reforge_dir=isolated_order_release,
         slice_slug="001-order-release",
         target_project=target_app,
@@ -253,10 +253,12 @@ def test_generated_artifacts_use_deterministic_lf_newlines(
         reforge_dir / "state.json",
         reforge_dir / "trace.jsonl",
         reforge_dir / "discovery" / "legacy-screens.yaml",
-        target_app / ".memory-bank" / "constitution.md",
-        target_app / ".memory-bank" / "specs" / "001-order-release" / "prd.md",
-        target_app / ".memory-bank" / "specs" / "001-order-release" / "spec.md",
-        target_app / ".memory-bank" / "specs" / "001-order-release" / "architecture.md",
+        target_app / "reforge-handoff" / "constitution.md",
+        target_app / "reforge-handoff" / "slices" / "001-order-release" / "HANDOFF.md",
+        target_app / "reforge-handoff" / "slices" / "001-order-release" / "manifest.yaml",
+        target_app / "reforge-handoff" / "slices" / "001-order-release" / "prd.md",
+        target_app / "reforge-handoff" / "slices" / "001-order-release" / "spec.md",
+        target_app / "reforge-handoff" / "slices" / "001-order-release" / "architecture.md",
     ]
     for path in generated_files:
         raw = path.read_bytes()

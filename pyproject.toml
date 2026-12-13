@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "codesteer-reforge"
 version = "0.1.0"
-description = "Framework híbrido de engenharia reversa, reimaginação de domínio/UX e oráculo de paridade para modernização de sistemas legados integrado ao CodeSteer Atlas e CodeSteer Squad AI."
+description = "Framework híbrido de engenharia reversa, reimaginação de domínio/UX e oráculo de paridade para modernização de sistemas legados com handoff agnóstico de Thin Slices."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

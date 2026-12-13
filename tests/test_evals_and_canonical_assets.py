@@ -34,9 +34,10 @@ EXPECTED_JUDGES: frozenset[str] = frozenset(
     }
 )
 
-# Harnesses externos proibidos pela restrição de ecossistema em AGENTS.md e constitution.md.
-FORBIDDEN_HARNESS_PATTERN: re.Pattern[str] = re.compile(
-    r"\b(speckit|spec-kit|bmad|taskmaster|task-master|gastown|superpowers|"
+# Garante que skills e juízes canônicos em .reforge/ não acoplam o Reforge a nenhum harness específico de implementação.
+HARNESS_LOCKIN_PATTERN: re.Pattern[str] = re.compile(
+    r"\b(squad-codesteer|codesteer\s+squad|export-squad|next_squad_stage|"
+    r"speckit|spec-kit|bmad|taskmaster|task-master|gastown|superpowers|"
     r"aider|cline|roo-code|devin|windsurf|openspec|claude-flow|crewai|autogen|langgraph)\b",
     re.IGNORECASE,
 )
@@ -105,8 +106,8 @@ def test_eval_case_02_detects_planted_defect_def_002c_undocumented_div_001() -> 
     )
 
 
-def test_canonical_skills_and_judges_structure_frontmatter_and_ecosystem_compliance() -> None:
-    """Audita as 12 skills e 2 juízes em .reforge/ quanto a catálogo, frontmatter e restrição de ecossistema."""
+def test_canonical_skills_and_judges_structure_frontmatter_and_harness_agnosticism() -> None:
+    """Audita as 12 skills e 2 juízes em .reforge/ quanto a catálogo, frontmatter e independência de harness."""
     skills_dir = CANONICAL_REFORGE_DIR / "skills"
     agents_dir = CANONICAL_REFORGE_DIR / "agents"
 
@@ -118,7 +119,7 @@ def test_canonical_skills_and_judges_structure_frontmatter_and_ecosystem_complia
     discovered_judges = {entry.stem for entry in agents_dir.glob("*.md")}
     assert discovered_judges == EXPECTED_JUDGES
 
-    # Valida frontmatter YAML e ausência de referências proibidas em todas as 12 skills.
+    # Valida frontmatter YAML e ausência de lock-in em harnesses específicos nas 12 skills.
     for skill_name in sorted(EXPECTED_SKILLS):
         skill_md = skills_dir / skill_name / "SKILL.md"
         fm = _parse_frontmatter(skill_md)
@@ -126,10 +127,10 @@ def test_canonical_skills_and_judges_structure_frontmatter_and_ecosystem_complia
         assert isinstance(fm.get("description"), str) and len(fm["description"].strip()) >= 20
 
         content = skill_md.read_text(encoding="utf-8")
-        forbidden_hits = FORBIDDEN_HARNESS_PATTERN.findall(content)
-        assert forbidden_hits == [], f"Referência proibida encontrada em {skill_md}: {forbidden_hits}"
+        lockin_hits = HARNESS_LOCKIN_PATTERN.findall(content)
+        assert lockin_hits == [], f"Acoplamento a harness específico encontrado em {skill_md}: {lockin_hits}"
 
-    # Valida frontmatter YAML (incluindo readonly: true) e conformidade nos 2 juízes.
+    # Valida frontmatter YAML (incluindo readonly: true) e independência nos 2 juízes.
     for judge_name in sorted(EXPECTED_JUDGES):
         judge_md = agents_dir / f"{judge_name}.md"
         fm = _parse_frontmatter(judge_md)
@@ -138,8 +139,8 @@ def test_canonical_skills_and_judges_structure_frontmatter_and_ecosystem_complia
         assert fm.get("readonly") is True, f"Juiz {judge_name} precisa declarar readonly: true"
 
         content = judge_md.read_text(encoding="utf-8")
-        forbidden_hits = FORBIDDEN_HARNESS_PATTERN.findall(content)
-        assert forbidden_hits == [], f"Referência proibida encontrada em {judge_md}: {forbidden_hits}"
+        lockin_hits = HARNESS_LOCKIN_PATTERN.findall(content)
+        assert lockin_hits == [], f"Acoplamento a harness específico encontrado em {judge_md}: {lockin_hits}"
 
 
 def test_example_clickable_prototype_is_self_contained_and_sovereign_posture_compliant() -> None:
