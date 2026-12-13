@@ -10,7 +10,7 @@ O **CodeSteer Reforge** é um framework híbrido (scripts determinísticos em Py
 
 Ele analisa o sistema legado **sem alterar uma única linha do código original**, extrai regras de negócio e *Shadow IT* (planilhas paralelas e workarounds), consolida dezenas de telas fragmentadas em poucos workspaces ergonômicos orientados a decisão, prova matematicamente e adversarialmente que nenhuma regra crítica foi perdida, e exporta fatias verticais (*Thin Slices*) prontas para o **CodeSteer Squad AI** implementar.
 
-> **Importante — Use junto com o CodeSteer Atlas:** o CodeSteer Reforge **funciona muito melhor quando o codebase legado está previamente indexado pelo CodeSteer Atlas** (`atlas-index --workspace .`). O Atlas fornece o índice AST, SQL, histórico Git e grafo de dependências via MCP — reduzindo drasticamente o consumo de tokens, revelando o *blast radius* real e garantindo citações verificáveis `caminho:linha` (selo 🟢 `CONFIRMED`). Sem o Atlas, o Reforge entra em *fallback gracioso*, porém com maior uso de contexto e menor cobertura estrutural em bases médias/grandes.
+> **Importante — Use junto com o [CodeSteer Atlas](https://github.com/LuisCarlosLopes/codesteer-atlas):** o CodeSteer Reforge **funciona muito melhor quando o codebase legado está previamente indexado pelo CodeSteer Atlas** (`atlas-index --workspace .`). O Atlas fornece o índice AST, SQL, histórico Git e grafo de dependências via MCP — reduzindo drasticamente o consumo de tokens, revelando o *blast radius* real e garantindo citações verificáveis `caminho:linha` (selo 🟢 `CONFIRMED`). Sem o Atlas, o Reforge entra em *fallback gracioso*, porém com maior uso de contexto e menor cobertura estrutural em bases médias/grandes. Veja as instruções de instalação no repositório do [CodeSteer Atlas](https://github.com/LuisCarlosLopes/codesteer-atlas).
 
 ---
 
@@ -92,7 +92,7 @@ flowchart TB
 
 - **Python 3.11+**
 - **[`uv`](https://docs.astral.sh/uv/)** instalado (`curl -LsSf https://astral.sh/uv/install.sh | sh`)
-- **CodeSteer Atlas** (`atlas-index` + servidor MCP do Atlas) — **fortemente recomendado** para indexar o codebase antes de rodar o Reforge
+- **[CodeSteer Atlas](https://github.com/LuisCarlosLopes/codesteer-atlas)** (`atlas-index` + servidor MCP do Atlas) — **fortemente recomendado** para indexar o codebase antes de rodar o Reforge *(siga as instruções de instalação no [repositório do CodeSteer Atlas](https://github.com/LuisCarlosLopes/codesteer-atlas))*
 - *(Para execução das fatias exportadas)* **CodeSteer Squad AI** configurado no projeto alvo
 
 ### Opção 1 — Instalar a CLI globalmente (recomendado para uso em qualquer projeto)
