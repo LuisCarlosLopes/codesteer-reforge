@@ -53,13 +53,13 @@ def _parse_frontmatter(markdown_path: Path) -> dict:
     return data
 
 
-def test_eval_suite_passes_all_five_calibration_cases() -> None:
-    """Executa run_eval_suite() sobre evals/cases/ e garante 5/5 casos aprovados sem falso positivo."""
+def test_eval_suite_passes_all_six_calibration_cases() -> None:
+    """Executa run_eval_suite() sobre evals/cases/ e garante 6/6 casos aprovados sem falso positivo."""
     report = run_eval_suite(EVALS_DIR)
 
     assert report.passed is True
-    assert report.total_cases == 5
-    assert report.passed_cases == 5
+    assert report.total_cases == 6
+    assert report.passed_cases == 6
     assert report.failed_cases == 0
 
     by_id = {result.case_id: result for result in report.results}
@@ -100,6 +100,16 @@ def test_eval_suite_passes_all_five_calibration_cases() -> None:
     assert any("INVALID_EVIDENCE_AUTHORITY" in msg for msg in ledger_04)
     assert any("REOPENED_UNKNOWN" in msg for msg in ledger_04)
     assert any("DEPENDENCY_UNRESOLVED_GAP" in msg for msg in ledger_04)
+
+    # Caso 05: slop no protótipo (CDN, WCAG AA < 4.5:1, ausência de compact/teclado, SH-001 ausente) -> BLOCK.
+    case_05 = by_id["05-planted-prototype-slop-and-accessibility-defect"]
+    assert case_05.actual_verdict == "BLOCK"
+    assert set(case_05.expected_detectors).issubset(set(case_05.triggered_detectors))
+    proto_05 = case_05.findings_by_detector["prototype_check"]
+    assert any("PROTO_EXTERNAL_ASSET" in msg for msg in proto_05)
+    assert any("PROTO_CONTRAST_FAILURE" in msg for msg in proto_05)
+    assert any("PROTO_MISSING_DENSITY_COMPACT" in msg for msg in proto_05)
+    assert any("PROTO_MISSING_SHADOW_IT" in msg for msg in proto_05)
 
 
 def test_eval_case_02_detects_planted_defect_def_002c_undocumented_div_001() -> None:

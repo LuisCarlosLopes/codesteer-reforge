@@ -130,3 +130,14 @@ No **Gate 2 (HITL)**, o usuário ou operador real testa esse protótipo para res
 3. *"Faltou algum campo ou exceção que eu só fazia na planilha paralela?"*
 
 Ajustar um protótipo HTML antes do código custa minutos; refazer frontend + BFF + testes depois custa dias.
+
+---
+
+## 7. Sistema Visual (`DESIGN.md`), `surface_mode`, `prototype_check.py` e Impeccable Opcional (ADR-009)
+
+Além da consolidação estrutural e do ganho KLM-GOMS, o Reforge garante um piso determinístico de qualidade visual e acessibilidade:
+
+1. **Modos de Superfície (`surface_mode`):** cada workspace em `ux-consolidation-map.yaml` pode declarar `operate` *(padrão — Postura Soberana)*, `read`, `persuade` ou `experience`, evitando impor grades densas em fluxos externos de leitura/conversão sem relaxar o rigor em módulos operacionais.
+2. **Contrato Visual (`.reforge/reimagine/DESIGN.md`):** criado antes do HTML (sempre dentro de `.reforge/`, preservando **P3**), define tokens semânticos CSS em `:root`, tipografia com `tabular-nums`, escala de densidade `compact`/`comfortable`, matriz de estados (`empty`, `loading`, `error`, `disabled`, `dirty`), contraste WCAG 2.1 AA (`>= 4.5:1`) e regras anti-slop. No `codesteer-reforge export`, esse `DESIGN.md` segue junto dentro da *Thin Slice* para orientar a implementação na nova stack.
+3. **Validador Determinístico (`codesteer-reforge prototype-check` / `scripts/prototype_check.py`):** em Python puro (Linux/Windows/macOS, 0 CDN, 100% offline), audita autocontenção, densidade `compact`/`comfortable` em `operate`, mitigação real de teclado (`preventDefault`/`beforeunload`/ARIA), presença dos `SH-*` declarados, cálculo matemático de contraste WCAG 2.1 AA nos tokens `:root` e higiene anti-slop.
+4. **Integração Opcional com [`pbakaus/impeccable`](https://github.com/pbakaus/impeccable):** quando o time já possui o Impeccable instalado (detectado de forma não-bloqueante em `codesteer-reforge doctor`), pode executar `codesteer-reforge prototype-check . --with-impeccable` para somar suas 63 regras determinísticas anti-slop em modo *read-only* sobre `.reforge/prototype/index.html`, ou usar seu vocabulário de refinamento (`critique`, `audit`, `harden`, `clarify`, `polish`) no Gate 2 e na construção do novo app — sempre subordinado ao `klm_calc.py` e ao `ux-ergonomics-judge` em workspaces `operate`.

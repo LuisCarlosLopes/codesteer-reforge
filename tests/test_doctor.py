@@ -35,6 +35,44 @@ def test_doctor_is_healthy_without_atlas_installed(
     assert optional_by_id["optional_codesteer_atlas"].required is False
     assert optional_by_id["optional_codesteer_atlas"].status == "not_configured"
     assert "não é mandatório" in optional_by_id["optional_codesteer_atlas"].detail.lower()
+    assert optional_by_id["optional_impeccable"].required is False
+    assert optional_by_id["optional_impeccable"].status in {"not_configured", "ok"}
+
+
+def test_doctor_reports_optional_impeccable_status_without_blocking_healthy(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verifica detecção opcional do Impeccable (ausente e ativo) sem nunca reprovar healthy."""
+    from scripts.impeccable_bridge import ImpeccableInstallation
+
+    monkeypatch.setattr(
+        "codesteer_reforge.doctor.detect_impeccable_installation",
+        lambda **_kwargs: ImpeccableInstallation(
+            available=False, mode="unavailable", detail="não instalado"
+        ),
+    )
+    absent_report = run_doctor(scope="project", target=tmp_path)
+    assert absent_report.healthy is True
+    absent_opt = {c.check_id: c for c in absent_report.optional_checks}
+    assert absent_opt["optional_impeccable"].status == "not_configured"
+    assert absent_opt["optional_impeccable"].required is False
+
+    monkeypatch.setattr(
+        "codesteer_reforge.doctor.detect_impeccable_installation",
+        lambda **_kwargs: ImpeccableInstallation(
+            available=True,
+            mode="binary",
+            executable="/usr/local/bin/impeccable",
+            command=("/usr/local/bin/impeccable",),
+            detail="Binário encontrado no PATH: /usr/local/bin/impeccable",
+        ),
+    )
+    active_report = run_doctor(scope="project", target=tmp_path)
+    assert active_report.healthy is True
+    active_opt = {c.check_id: c for c in active_report.optional_checks}
+    assert active_opt["optional_impeccable"].status == "ok"
+    assert "prototype-check --with-impeccable" in active_opt["optional_impeccable"].detail
 
 
 def test_doctor_explicit_ide_scope_detects_missing_and_validates_after_install(

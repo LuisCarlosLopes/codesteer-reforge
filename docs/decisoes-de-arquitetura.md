@@ -92,3 +92,22 @@ Registro das decisões estruturantes que governam o desenho e a implementação 
   - Embutir bridges de decompilers, captura de rede ou instrumentação runtime dentro do Reforge (violaria `P2`/`P3` e diluiria o foco de domínio/UX);
   - Tornar campos de evidência obrigatórios em `rule-ledger.yaml` (quebraria retrocompatibilidade com dossiês v1).
 - **Consequências:** Blindagem epistêmica verificável deterministicamente (calibrada em `evals/cases/04-planted-inferred-authority-and-reopened-unknown/`), controle rigoroso de contexto para agentes, diagnóstico de ambiente com remediação exata e suporte agnóstico para importar evidências locais ou JSONs estruturados externos sem nunca modificar o código legado.
+
+---
+
+## ADR-009 — Sistema Visual (`DESIGN.md`), Modos de Superfície, `prototype_check.py` e Integração Opcional com Impeccable
+- **Status:** Aceito
+- **Contexto:** O Reforge já cobre com alto rigor arquitetura de fluxo (*Event Storming*), consolidação `N → M` (OOUX/ORCA), Postura Soberana, orçamento KLM-GOMS e paridade de regras. Contudo, sem um contrato visual explícito (`DESIGN.md`), sem distinção de modo de superfície (*Operate* vs. *Read*/*Persuade*/*Experience*) e sem auditoria determinística do HTML/CSS do protótipo, os protótipos gerados ficam sujeitos a inconsistência visual (*AI slop*), violações silenciosas de contraste WCAG e falta de especificação visual portátil no handoff para a nova stack. Por outro lado, acoplar obrigatoriamente uma ferramenta externa como o `pbakaus/impeccable` (Node/`npx` + engine Rust) violaria a portabilidade Python pura (`P8`), ambientes offline/corporativos e a imutabilidade da raiz do projeto legado (`P3`).
+- **Decisão:** Adotar uma **arquitetura híbrida plugável** no mesmo padrão do CodeSteer Atlas (`ADR-001` / `ADR-008`):
+  1. **Núcleo visual e determinístico próprio (100% Python, offline, zero dependência nova):**
+     - Contrato explícito de sistema visual em `.reforge/reimagine/DESIGN.md` (tokens semânticos CSS, tipografia com `tabular-nums`, escala de densidade, estados `empty`/`loading`/`error`/`disabled`/`dirty`, contraste WCAG AA e diretrizes anti-slop), exportado na *Thin Slice* via `codesteer-reforge export`;
+     - Propriedades opcionais e retrocompatíveis `surface_mode` (`operate` padrão, `read`, `persuade`, `experience`) e `design_system_ref` em `schemas/ux-consolidation-map.schema.json`;
+     - Validador determinístico `scripts/prototype_check.py` (CLI `codesteer-reforge prototype-check`) verificando autocontenção (0 CDN), densidade `compact`/`comfortable` em modo `operate`, mitigação real de teclado (`preventDefault`/`beforeunload`/ARIA), cobertura de `SH-*`, contraste WCAG AA de tokens CSS e higiene anti-slop.
+  2. **Integração opcional plugável com `pbakaus/impeccable` (`scripts/impeccable_bridge.py`):**
+     - Detectado como ferramenta opcional/sugerida em `codesteer-reforge doctor` (`optional_impeccable`, nunca bloqueando `healthy`);
+     - Acionável sob demanda (`codesteer-reforge prototype-check --with-impeccable`) exclusivamente em modo *read-only* sobre `.reforge/prototype/index.html` (nunca na raiz do projeto legado), com fallback gracioso quando ausente;
+     - Precedência inviolável: em workspaces `operate`, **`klm_calc.py` e `ux-ergonomics-judge` mantêm poder de veto** sobre qualquer ajuste estético que introduza regressão KLM ou remova densidade `compact`.
+- **Alternativas descartadas:**
+  - Tornar `pbakaus/impeccable` dependência obrigatória do Reforge (quebraria instalação Python pura, ambientes air-gapped e `P3`/`P8`);
+  - Reimplementar integralmente o engine Rust de 63 regras + renderização headless/extensão de browser do Impeccable dentro do Reforge (alto custo de manutenção fora do core de domínio/UX/paridade).
+- **Consequências:** Todo dossiê passa a ter piso visual e de acessibilidade garantido deterministicamente em qualquer máquina Linux/Windows/macOS (calibrado em `evals/cases/05-planted-prototype-slop-and-accessibility-defect/`), exporta `DESIGN.md` pronto para qualquer harness ou equipe na nova stack, e permite somar o detector e o vocabulário de refinamento do Impeccable quando o time optar por tê-lo instalado.

@@ -304,6 +304,7 @@ def _build_manifest_payload(
     has_constitution: bool,
     has_workspace_spec: bool,
     has_prototype: bool,
+    has_design_system: bool,
     has_acceptance: bool,
     has_characterization: bool,
     has_rule_subset: bool,
@@ -329,6 +330,8 @@ def _build_manifest_payload(
         artifacts["adrs"] = adr_rel_paths
     if has_workspace_spec:
         artifacts["workspace_spec"] = f"{slice_prefix}/workspace-spec.md"
+    if has_design_system:
+        artifacts["design_system"] = f"{slice_prefix}/DESIGN.md"
     if has_prototype:
         artifacts["prototype"] = f"{slice_prefix}/prototype/index.html"
     if has_acceptance:
@@ -381,6 +384,7 @@ def _build_handoff_guide_markdown(
     artifacts = manifest.get("artifacts", {})
     module = manifest.get("module")
     delivery_scope = manifest.get("delivery_scope", "FEATURE")
+    has_design_system = "design_system" in artifacts
 
     lines: list[str] = [
         f"# Handoff da Thin Slice — `{slice_slug}`",
@@ -394,6 +398,12 @@ def _build_handoff_guide_markdown(
     if module:
         lines.append(f"- **Módulo de Origem:** `{module}`")
 
+    ux_reading_line = (
+        "5. **UX consolidada e sistema visual (`workspace-spec.md` + `DESIGN.md` + `prototype/index.html`):** tokens semânticos, acessibilidade WCAG AA, densidade `compact`/`comfortable`, atalhos de teclado e protótipo clicável validado por humanos no Gate 2."
+        if has_design_system
+        else "5. **UX consolidada (`workspace-spec.md` + `prototype/index.html`):** densidade `compact`/`comfortable`, atalhos de teclado e protótipo clicável validado por humanos no Gate 2."
+    )
+
     lines.extend(
         [
             "",
@@ -405,7 +415,7 @@ def _build_handoff_guide_markdown(
             "2. **Contexto e regras da fatia (`prd.md` + `rule-subset.yaml`):** objetivos, escopo In/Out, telas legadas substituídas e vereditos das regras.",
             "3. **Arquitetura e dados (`architecture.md`):** fronteiras de módulo/domínio, enforcement autoritativo de `state_guard` e modelo de dados.",
             "4. **Contratos e oráculo de paridade (`spec.md`, `contracts/`, `acceptance.feature`, `characterization-cases.yaml`):** endpoints, casos de fronteira e cenários verificáveis.",
-            "5. **UX consolidada (`workspace-spec.md` + `prototype/index.html`):** densidade `compact`/`comfortable`, atalhos de teclado e protótipo clicável validado por humanos no Gate 2.",
+            ux_reading_line,
             "6. **Divergências intencionais (`adrs/`):** mudanças deliberadas aprovadas no Gate 1/2 que **não devem ser revertidas** para imitar o legado.",
             "",
             "## 2. Mapa de Artefatos",
@@ -422,6 +432,12 @@ def _build_handoff_guide_markdown(
         else:
             lines.append(f"| `{key}` | `{value}` |")
 
+    ux_acceptance_line = (
+        "4. A interface atender aos requisitos de `workspace-spec.md`, aos tokens/estados/contraste de `DESIGN.md` e ao protótipo `prototype/index.html` aprovado no Gate 2."
+        if has_design_system
+        else "4. A interface atender aos requisitos de `workspace-spec.md` e do protótipo `prototype/index.html` aprovado no Gate 2."
+    )
+
     lines.extend(
         [
             "",
@@ -432,7 +448,7 @@ def _build_handoff_guide_markdown(
             "1. Todas as guardas de estado (`state_guard`) estiverem aplicadas autoritativamente na camada de domínio/API (nunca apenas no frontend).",
             "2. 100% dos cenários de `acceptance.feature` (`@outcome-parity`, `@invariant`, `@intended-divergence`, `@keyboard-ergonomics`) estiverem implementados e verdes na stack alvo.",
             "3. 100% dos casos de fronteira em `characterization-cases.yaml` estiverem cobertos por testes automatizados verdes.",
-            "4. A interface atender aos requisitos de `workspace-spec.md` e do protótipo `prototype/index.html` aprovado no Gate 2.",
+            ux_acceptance_line,
             "5. Nenhuma divergência intencional registrada em `adrs/` tiver sido revertida.",
             "",
             "Após confirmar os critérios acima, registre o fechamento do **Gate 3** no repositório legado:",
@@ -754,6 +770,19 @@ def export_slice(
             has_prototype = True
             break
 
+    has_design_system = False
+    design_system_candidates = [
+        slice_dir / "DESIGN.md",
+        resolved_reforge / "reimagine" / "DESIGN.md",
+    ]
+    for design_src in design_system_candidates:
+        if design_src.is_file():
+            design_dest = slice_output_dir / "DESIGN.md"
+            shutil.copy2(design_src, design_dest)
+            written_files.append(design_dest)
+            has_design_system = True
+            break
+
     # 7. manifest.yaml (neutro) e HANDOFF.md (guia universal para qualquer harness/equipe).
     source_manifest: dict[str, Any] | None = None
     for candidate_name in ("manifest.yaml", "slice-manifest.yaml"):
@@ -776,6 +805,7 @@ def export_slice(
         has_constitution=has_constitution,
         has_workspace_spec=has_workspace_spec,
         has_prototype=has_prototype,
+        has_design_system=has_design_system,
         has_acceptance=has_acceptance,
         has_characterization=has_characterization,
         has_rule_subset=has_rule_subset,

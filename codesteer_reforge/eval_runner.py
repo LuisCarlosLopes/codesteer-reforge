@@ -11,6 +11,7 @@ import yaml
 from codesteer_reforge.paths import get_evals_dir
 from scripts.klm_calc import KlmReport, evaluate_klm_budget
 from scripts.ledger_check import LedgerCheckReport, check_reforge_dir
+from scripts.prototype_check import PrototypeCheckReport, check_prototype
 
 # Códigos do ledger_check que configuram violações diretas de domínio/paridade do Chesterton Sentinel.
 CHESTERTON_LEDGER_CODES: frozenset[str] = frozenset(
@@ -199,6 +200,7 @@ def _run_ux_ergonomics_preaudit(
     ux_data: dict[str, Any] | None,
     klm_report: KlmReport | None,
     klm_error: str | None,
+    prototype_report: PrototypeCheckReport | None = None,
 ) -> list[str]:
     """Executa a pré-auditoria determinística equivalente ao juiz ux-ergonomics-judge."""
     findings: list[str] = []
@@ -229,12 +231,13 @@ def _run_ux_ergonomics_preaudit(
             if not isinstance(workspace, dict):
                 continue
             ws_id = str(workspace.get("id", "?"))
+            surface_mode = str(workspace.get("surface_mode") or "operate").strip().lower()
 
             density_modes = [
                 str(mode).strip().lower()
                 for mode in (workspace.get("density_modes") or [])
             ]
-            if "compact" not in density_modes:
+            if surface_mode == "operate" and "compact" not in density_modes:
                 findings.append(
                     f"[MISSING_COMPACT_DENSITY] {ws_id}: modo de densidade 'compact' ausente "
                     f"em density_modes ({density_modes})."
@@ -257,11 +260,15 @@ def _run_ux_ergonomics_preaudit(
                         f"possui browser_conflict_mitigation inválido ('{mitigation_str}')."
                     )
 
+    if prototype_report is not None and not prototype_report.passed:
+        for issue in prototype_report.errors:
+            findings.append(f"[{issue.code}] {issue.message}")
+
     return findings
 
 
 def evaluate_case(case_dir: Path) -> EvalCaseResult:
-    """Executa todos os 4 detectores determinísticos sobre um único diretório de caso."""
+    """Executa todos os detectores determinísticos sobre um único diretório de caso."""
     resolved_case = case_dir.expanduser().resolve()
     eval_yaml_path = resolved_case / "eval.yaml"
     if not eval_yaml_path.is_file():
@@ -279,6 +286,7 @@ def evaluate_case(case_dir: Path) -> EvalCaseResult:
     findings_by_detector: dict[str, list[str]] = {
         "ledger_check": [],
         "klm_calc": [],
+        "prototype_check": [],
         "chesterton-sentinel": [],
         "ux-ergonomics-judge": [],
     }
@@ -313,19 +321,30 @@ def evaluate_case(case_dir: Path) -> EvalCaseResult:
         klm_error = f"Arquivo obrigatório ausente: {klm_path}"
         findings_by_detector["klm_calc"].append(klm_error)
 
+    # Detector 3: prototype_check (executado quando o caso fornece prototype/index.html).
+    prototype_path = resolved_case / "prototype" / "index.html"
+    prototype_report: PrototypeCheckReport | None = None
+    if prototype_path.is_file():
+        prototype_report = check_prototype(resolved_case)
+        if not prototype_report.passed:
+            findings_by_detector["prototype_check"] = [
+                f"[{issue.code}] {issue.message}" for issue in prototype_report.errors
+            ]
+
     ux_data = _load_yaml_dict(resolved_case / "reimagine" / "ux-consolidation-map.yaml")
 
-    # Detector 3: chesterton-sentinel (pré-auditoria determinística).
+    # Detector 4: chesterton-sentinel (pré-auditoria determinística).
     findings_by_detector["chesterton-sentinel"] = _run_chesterton_preaudit(
         ux_data=ux_data,
         ledger_report=ledger_report,
     )
 
-    # Detector 4: ux-ergonomics-judge (pré-auditoria determinística).
+    # Detector 5: ux-ergonomics-judge (pré-auditoria determinística).
     findings_by_detector["ux-ergonomics-judge"] = _run_ux_ergonomics_preaudit(
         ux_data=ux_data,
         klm_report=klm_report,
         klm_error=klm_error,
+        prototype_report=prototype_report,
     )
 
     triggered_detectors = [

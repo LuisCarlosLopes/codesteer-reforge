@@ -56,6 +56,7 @@ def test_export_slice_generic_generates_complete_harness_agnostic_package_and_id
         "slices/001-order-release/spec.md",
         "slices/001-order-release/architecture.md",
         "slices/001-order-release/workspace-spec.md",
+        "slices/001-order-release/DESIGN.md",
         "slices/001-order-release/rule-subset.yaml",
         "slices/001-order-release/acceptance.feature",
         "slices/001-order-release/characterization-cases.yaml",
@@ -77,6 +78,7 @@ def test_export_slice_generic_generates_complete_harness_agnostic_package_and_id
     handoff_text = (handoff_root / "slices/001-order-release/HANDOFF.md").read_text(encoding="utf-8")
     assert "001-order-release" in handoff_text
     assert "agnóstico de harness" in handoff_text
+    assert "DESIGN.md" in handoff_text
     assert "squad" not in handoff_text.lower()
 
     prd_text = (handoff_root / "slices/001-order-release/prd.md").read_text(encoding="utf-8")
@@ -104,6 +106,7 @@ def test_export_slice_generic_generates_complete_harness_agnostic_package_and_id
     assert "next_squad_stage" not in manifest_yaml
     assert manifest_yaml["artifacts"]["handoff_guide"] == "slices/001-order-release/HANDOFF.md"
     assert manifest_yaml["artifacts"]["prd"] == "slices/001-order-release/prd.md"
+    assert manifest_yaml["artifacts"]["design_system"] == "slices/001-order-release/DESIGN.md"
 
     # Reexecução deve ser 100% idempotente em constitution.md (sem duplicar marcadores/blocos).
     export_slice(
@@ -243,3 +246,23 @@ def test_export_blocks_when_chesterton_uses_canonical_veredito_final_block(
             slice_slug="001-order-release",
             target_project=target_app,
         )
+
+
+def test_export_slice_remains_backward_compatible_without_design_md(
+    isolated_order_release: Path,
+    tmp_path: Path,
+) -> None:
+    """Exporta normalmente dossiês v1 sem reimagine/DESIGN.md sem incluir design_system no manifesto."""
+    design_doc = isolated_order_release / "reimagine" / "DESIGN.md"
+    if design_doc.is_file():
+        design_doc.unlink()
+
+    target_app = tmp_path / "target-v1-compat"
+    report = export_slice(
+        reforge_dir=isolated_order_release,
+        slice_slug="001-order-release",
+        target_project=target_app,
+    )
+    assert not (report.slice_output_dir / "DESIGN.md").exists()
+    manifest = yaml.safe_load((report.slice_output_dir / "manifest.yaml").read_text(encoding="utf-8"))
+    assert "design_system" not in manifest["artifacts"]

@@ -1,0 +1,24 @@
+version: 1
+case_id: "05-planted-prototype-slop-and-accessibility-defect"
+expected_verdict: BLOCK
+expected_detectors:
+  - prototype_check
+  - ux-ergonomics-judge
+description: "Defeitos plantados no protótipo HTML/CSS/JS mantendo ledger e KLM válidos: (1) folha de estilo externa via CDN; (2) tokens CSS em :root com contraste WCAG 2.1 AA abaixo de 4.5:1; (3) ausência de modo compact, tabindex e preventDefault() em workspace operate; (4) omissão do item de Shadow IT SH-001 declarado em absorbs_shadow_it."
+planted_defects:
+  - id: DEF-005A
+    category: external_cdn_dependency
+    target_file: "prototype/index.html"
+    details: "Carrega CSS externo via https://cdn.example.invalid/inter.css violando autocontenção offline do protótipo."
+  - id: DEF-005B
+    category: wcag_aa_contrast_failure
+    target_file: "prototype/index.html"
+    details: "Tokens --text-primary (#9ca3af) sobre --bg-surface (#ffffff) e --danger-text (#f87171) sobre --danger-bg (#fee2e2) possuem contraste abaixo de 4.5:1."
+  - id: DEF-005C
+    category: missing_compact_keyboard_and_prevent_default
+    target_file: "prototype/index.html"
+    details: "Remove data-density='compact', remove tabindex e omite event.preventDefault() no script mesmo com F2 e Ctrl+F declarados."
+  - id: DEF-005D
+    category: missing_shadow_it_in_prototype
+    target_file: "prototype/index.html"
+    details: "O item SH-001 declarado em absorbs_shadow_it não aparece em nenhuma superfície ou cálculo do protótipo."
