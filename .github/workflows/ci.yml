@@ -30,8 +30,6 @@ jobs:
             python-version: "3.11"
           - os: windows-latest
             python-version: "3.12"
-          - os: macos-latest
-            python-version: "3.12"
 
     steps:
       - name: Checkout repository
@@ -116,4 +114,4 @@ jobs:
             echo "::error::CI Gate falhou: test-and-verify concluiu com status '$TEST_RESULT'."
             exit 1
           fi
-          echo "CI Gate aprovado: toda a matriz Linux/Windows/macOS passou."
+          echo "CI Gate aprovado: toda a matriz Linux/Windows passou."

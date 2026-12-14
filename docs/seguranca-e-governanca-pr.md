@@ -10,7 +10,7 @@ Todo Pull Request direcionado à branch `main` passa pelas seguintes verificaç�
 
 | Gate (Check Obrigatório) | Workflow | O que valida |
 | --- | --- | --- |
-| **`CI Gate`** | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Matriz Linux/Windows/macOS (Python 3.11 e 3.12): `pytest -W error`, fechamento determinístico do `ledger_check.py`, orçamento `klm_calc.py`, scripts standalone, suíte `evals/`, instalador multi-IDE e integridade do pacote `.whl`. |
+| **`CI Gate`** | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Matriz Linux/Windows (Python 3.11 e 3.12): `pytest -W error`, fechamento determinístico do `ledger_check.py`, orçamento `klm_calc.py`, scripts standalone, suíte `evals/`, instalador multi-IDE e integridade do pacote `.whl`. |
 | **`Security Gate`** | [`.github/workflows/security.yml`](../.github/workflows/security.yml) | Agrega 3 verificações: (1) **Secret Scan** com TruffleHog nos commits do PR, (2) **Python SAST & CVE Audit** (`ruff --select S`, `bandit -ll -ii`, `pip-audit` sobre `uv.lock`), e (3) **Workflow Security Audit** com `zizmor` em `.github/workflows` e `.github/dependabot.yml`. |
 | **`Dependency Review`** | [`.github/workflows/dependency-review.yml`](../.github/workflows/dependency-review.yml) | Bloqueia PRs que introduzam dependências com vulnerabilidades `moderate` ou superiores, ou licenças copyleft fortes (`GPL`/`AGPL`/`LGPL`). Ativa automaticamente quando o repositório está público. |
 | **`CodeQL (python)`** e **`CodeQL (actions)`** | [`.github/workflows/codeql.yml`](../.github/workflows/codeql.yml) | Análise estática profunda (SAST `security-extended`) sobre código Python e workflows do GitHub Actions. Ativa automaticamente quando o repositório está público. |
