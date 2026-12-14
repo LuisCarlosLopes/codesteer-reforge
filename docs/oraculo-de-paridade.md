@@ -36,17 +36,20 @@ O `parity-architect` lê esse registro para **não gerar testes pedindo comporta
 
 ---
 
-## 3. Fechamento Matemático via `ledger_check.py`
+## 3. Fechamento Matemático e Autoridade Epistêmica via `ledger_check.py`
 
-Antes de avançar do Gate 2 para o empacotamento (Fase 4), o script determinístico `scripts/ledger_check.py` valida os arquivos contra `schemas/*.schema.json` e aplica **5 invariantes de integridade**:
+Antes de avançar do Gate 2 para o empacotamento (Fase 4), o script determinístico `scripts/ledger_check.py` valida os arquivos contra `schemas/*.schema.json` e aplica **5 invariantes de integridade** somadas a **3 guardas epistêmicas e transitivas**:
 
 1. **Cobertura de decisão:** `100%` dos IDs `BR-*` em `rule-ledger.yaml` existem em `rule-decisions.yaml`.
 2. **Zero lacuna não resolvida:** nenhum item usado para gerar fatia executável pode permanecer com `confidence: GAP` sem resolução registrada pelo humano.
 3. **Alocação na UX consolidada:** toda regra `PRESERVE`, `EVOLVE` ou `ABSORB_SHADOW` marcada com impacto de interface (`ui_impact: true`) deve estar explicitamente alocada em pelo menos um workspace/superfície em `ux-consolidation-map.yaml`.
 4. **Cobertura no Oráculo de Paridade:** toda regra `PRESERVE`, `EVOLVE`, `AUTOMATE` ou `ABSORB_SHADOW` deve apontar para pelo menos um cenário de teste em `parity-matrix.yaml`.
 5. **Divergência documentada:** todo veredito `EVOLVE`, `AUTOMATE` ou `ABSORB_SHADOW` deve referenciar um `intended_divergence_id` (`DIV-*`) válido.
+6. **Autoridade Epistêmica e Evidência Autenticada (`evidence-bundle.yaml`):** uma regra `confidence: CONFIRMED` nunca pode declarar `origin.evidence_authority: inferred` nem apontar para um registro `inferred` em `discovery/evidence-bundle.yaml` (`INVALID_EVIDENCE_AUTHORITY`). Todos os `evidence_id` (`ev_<sha256>`) presentes no bundle têm sua integridade verificada por digest determinístico (`INVALID_EVIDENCE_DIGEST`).
+7. **Ciclo de Vida de Incertezas Residuais (`unknown_lifecycle`):** qualquer regra ativa (`verdict != RETIRE`) cujo `unknown_lifecycle.status` esteja `open` ou `reopened` bloqueia imediatamente (`OPEN_UNKNOWN` / `REOPENED_UNKNOWN`), mesmo que `confidence` tenha sido alterado manualmente.
+8. **Fecho Transitivo de Dependências (`depends_on`):** o validador percorre o grafo de `depends_on` de forma segura contra ciclos e bloqueia regras ativas que dependam transitivamente de um `GAP`/unknown aberto (`DEPENDENCY_UNRESOLVED_GAP`) ou regras `PRESERVE` dependentes de regra aposentada `RETIRE` sem divergência intencional (`DEPENDENCY_RETIRED_CONFLICT`).
 
-Se qualquer uma dessas 5 regras falhar, o `ledger_check.py` retorna código de saída não-zero e **bloqueia a transição**, listando exatamente os IDs órfãos.
+Se qualquer uma dessas verificações falhar, o `ledger_check.py` retorna código de saída não-zero e **bloqueia a transição**, listando exatamente os IDs órfãos ou inconsistentes.
 
 ---
 

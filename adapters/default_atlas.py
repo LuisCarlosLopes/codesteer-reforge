@@ -169,9 +169,10 @@ class DefaultAtlasAdapter:
         warnings: list[str] = []
         if not atlas_index_exists:
             warnings.append(
-                "Índice do CodeSteer Atlas (.code-index) não encontrado. "
-                "Operando em modo fallback gracioso com maior consumo de contexto; "
-                "execute 'atlas-index --workspace .' para indexação estrutural completa."
+                "Índice opcional do CodeSteer Atlas (.code-index) não encontrado. "
+                "O Reforge opera normalmente em modo autônomo (Atlas não é mandatório); "
+                "para bases médias/grandes, sugere-se executar 'atlas-index --workspace .' "
+                "para consultas estruturais com menor consumo de contexto."
             )
 
         if detected_languages and atlas_index_exists:

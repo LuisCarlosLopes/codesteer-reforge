@@ -10,35 +10,35 @@ O **CodeSteer Reforge** é um framework híbrido (scripts determinísticos em Py
 
 Ele analisa o sistema legado **sem alterar uma única linha do código original**, extrai regras de negócio e *Shadow IT* (planilhas paralelas e workarounds), consolida dezenas de telas fragmentadas em poucos workspaces ergonômicos orientados a decisão, prova matematicamente e adversarialmente que nenhuma regra crítica foi perdida, e exporta fatias verticais (*Thin Slices*) autossuficientes e **agnósticas de harness** — prontas para serem implementadas em qualquer harness agêntico, IDE (Cursor, Claude Code, Codex, Antigravity, Copilot, Kiro) ou por equipes de engenharia tradicionais.
 
-> **Importante — Use junto com o [CodeSteer Atlas](https://github.com/LuisCarlosLopes/codesteer-atlas):** o CodeSteer Reforge **funciona muito melhor quando o codebase legado está previamente indexado pelo CodeSteer Atlas** (`atlas-index --workspace .`). O Atlas fornece o índice AST, SQL, histórico Git e grafo de dependências via MCP — reduzindo drasticamente o consumo de tokens, revelando o *blast radius* real e garantindo citações verificáveis `caminho:linha` (selo 🟢 `CONFIRMED`). Sem o Atlas, o Reforge entra em *fallback gracioso*, porém com maior uso de contexto e menor cobertura estrutural em bases médias/grandes. Veja as instruções de instalação no repositório do [CodeSteer Atlas](https://github.com/LuisCarlosLopes/codesteer-atlas).
+> **Sugestão (Opcional — Não Mandatório) — Use junto com o [CodeSteer Atlas](https://github.com/LuisCarlosLopes/codesteer-atlas):** o CodeSteer Reforge **funciona 100% de forma autônoma sem o CodeSteer Atlas** (com `SourceAdapter`s locais, `codesteer-reforge inspect` paginado sob orçamento de contexto de 32 KiB e leitura cirúrgica). Contudo, quando o codebase legado é médio ou grande, **sugerimos indexá-lo previamente com o CodeSteer Atlas** (`atlas-index --workspace .`): o Atlas fornece índice AST, SQL, histórico Git e grafo de dependências via MCP — reduzindo o consumo de tokens, revelando o *blast radius* real e acelerando citações `caminho:linha` (selo 🟢 `CONFIRMED`). Veja as instruções opcionais no repositório do [CodeSteer Atlas](https://github.com/LuisCarlosLopes/codesteer-atlas).
 
 ---
 
 ## Posicionamento e Fluxo de Ponta a Ponta
 
-O Reforge atua entre a descoberta estrutural do código legado (com apoio opcional/recomendado do **CodeSteer Atlas**) e a entrega incremental das fatias em **qualquer harness de implementação ou fluxo de engenharia**:
+O Reforge atua entre a descoberta estrutural do código legado (de forma autônoma ou com apoio **opcional/sugerido** do **CodeSteer Atlas**) e a entrega incremental das fatias em **qualquer harness de implementação ou fluxo de engenharia**:
 
 ```mermaid
 flowchart LR
-    Atlas["CodeSteer Atlas MCP - Indice AST, SQL, Git e Grafo de Impacto"]
-    FR["CodeSteer File Reader MCP - Leitura cirurgica de Markdown e tasks"]
+    Atlas["CodeSteer Atlas MCP (Opcional / Sugerido) - Indice AST, SQL, Git e Impacto"]
+    FR["CodeSteer File Reader MCP (Opcional) - Leitura cirurgica de Markdown e tasks"]
     Reforge["CodeSteer Reforge - Discovery, Reimaginacao de Dominio/UX e Oraculo de Paridade"]
     Harness["Qualquer Harness de Implementacao, IDE Agentica ou Equipe Humana"]
 
-    Atlas -- "atlas_brief, atlas_search, atlas_context, atlas_graph" --> Reforge
+    Atlas -. "Opcional: atlas_brief, atlas_search, atlas_context, atlas_graph" .-> Reforge
     Reforge -- "Thin Slices (HANDOFF.md, manifest.yaml, Contratos, Workspace Specs, Parity Tests)" --> Harness
-    FR -. "Leitura cirurgica de specs" .-> Reforge
+    FR -. "Opcional: leitura cirurgica de specs" .-> Reforge
     Harness -. "Evidencias de Outcome Parity (Gate 3)" .-> Reforge
 ```
 
-### Por que o CodeSteer Atlas faz tanta diferença?
+### Modo Autônomo vs. Com CodeSteer Atlas (Opcional/Sugerido)
 
-| Capacidade | Com **CodeSteer Atlas** (`atlas-index`) ✅ Recomendado | Sem Atlas *(Fallback Gracioso)* |
+| Capacidade | Modo Autônomo (Sem Atlas) ✅ Funciona 100% | Com **CodeSteer Atlas** (`atlas-index`) 💡 Sugerido em bases maiores |
 | --- | --- | --- |
-| **Descoberta de módulos e impacto** | `atlas_brief` + `atlas_graph` mapeiam camadas e *blast radius* em segundos | Varredura manual/textual mais lenta e sujeita a dependências ocultas |
-| **Extração de regras e SQL** | `atlas_search` + `atlas_context` + `atlas_expand` puxam apenas subgrafos cirúrgicos | Leitura mais ampla de arquivos, maior consumo de tokens |
-| **Rastreabilidade `caminho:linha`** | Símbolos exatos com selo 🟢 `CONFIRMED` | Exige conferência manual redobrada |
-| **Projetos médios e grandes (50k–1M+ LOC)** | **Altamente eficiente** (evita estouro de janela de contexto) | Não recomendado sem fatiamento rigoroso via `--module` |
+| **Descoberta de módulos e telas** | `SourceAdapter`s locais + `codesteer-reforge inspect` (orçamento de 32 KiB) + leitura estruturada | `atlas_brief` + `atlas_graph` mapeiam camadas e *blast radius* em segundos |
+| **Extração de regras e SQL** | Leitura cirúrgica por arquivo/módulo com fatiamento `--module` | `atlas_search` + `atlas_context` + `atlas_expand` puxam apenas subgrafos cirúrgicos |
+| **Rastreabilidade `caminho:linha`** | Totalmente suportada com validação determinística e `evidence-bundle.yaml` | Símbolos exatos e linhas recuperados em uma única consulta MCP |
+| **Projetos pequenos / médios / grandes** | Ideal para projetos pequenos e módulos fatiados via `--module` | Altamente sugerido para monolitos (50k–1M+ LOC) visando menor consumo de tokens |
 
 ---
 
@@ -159,7 +159,7 @@ flowchart TB
 - **[`uv`](https://docs.astral.sh/uv/)** instalado:
   - **Linux / macOS:** `curl -LsSf https://astral.sh/uv/install.sh | sh`
   - **Windows (PowerShell):** `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
-- **[CodeSteer Atlas](https://github.com/LuisCarlosLopes/codesteer-atlas)** (`atlas-index` + servidor MCP do Atlas) — **fortemente recomendado** para indexar o codebase antes de rodar o Reforge *(siga as instruções de instalação no [repositório do CodeSteer Atlas](https://github.com/LuisCarlosLopes/codesteer-atlas))*
+- *(Opcional — sugerido em bases médias/grandes)* **[CodeSteer Atlas](https://github.com/LuisCarlosLopes/codesteer-atlas)** (`atlas-index` + servidor MCP do Atlas) — **não é mandatório**; o Reforge funciona de forma autônoma sem ele, mas o Atlas reduz tokens e acelera mapas de *blast radius*
 - *(Para implementar as fatias exportadas)* Qualquer harness agêntico, IDE (Cursor, Claude Code, Codex, Antigravity, Copilot, Kiro) ou fluxo de engenharia de sua preferência
 
 ### Opção 1 — Instalar a CLI globalmente (recomendado para uso em qualquer projeto)
@@ -234,7 +234,7 @@ codesteer-reforge install --ide all --scope global --uninstall
 | `kiro` | `.kiro/skills/` e `.kiro/agents/` | `~/.kiro/skills/` e `~/.kiro/agents/` |
 | `codex` | `.agents/skills/` *(symlinks)* e `.codex/agents/*.toml` *(gerados)* | `~/.agents/skills/` *(symlinks)* e `~/.codex/agents/*.toml` *(gerados)* |
 
-> **Nota sobre Codex:** as 12 skills seguem o padrão aberto *Agent Skills* em `.agents/skills/` (ou `~/.agents/skills/`), e os 2 juízes *read-only* são gerados automaticamente como *custom subagents* TOML válidos (`name`, `description`, `developer_instructions`) em `.codex/agents/*.toml` (ou `~/.codex/agents/*.toml`), com proteção de arquivos do usuário e remoção segura via `--uninstall`.
+> **Nota sobre Codex e Plugins de Marketplace:** as 12 skills seguem o padrão aberto *Agent Skills* em `.agents/skills/` (ou `~/.agents/skills/`), e os 2 juízes *read-only* são gerados automaticamente como *custom subagents* TOML válidos (`name`, `description`, `developer_instructions`) em `.codex/agents/*.toml` (ou `~/.codex/agents/*.toml`), com proteção de arquivos do usuário e remoção segura via `--uninstall`. O repositório também inclui manifestos nativos de plugin em `.claude-plugin/`, `.codex-plugin/` e `.cursor-plugin/` apontando diretamente para `.reforge/`.
 
 ---
 
@@ -242,17 +242,17 @@ codesteer-reforge install --ide all --scope global --uninstall
 
 Seguir estas 7 regras operacionais garante precisão, baixo custo de tokens e zero perda de regras de negócio:
 
-1. **Indexe o codebase com o CodeSteer Atlas antes de começar:** execute `atlas-index --workspace /caminho/do/legado` sempre que o projeto usar uma stack indexável (TS/JS, Python, Java, C#, Go, SQL, etc.). O Reforge detecta `.code-index/` automaticamente e ativa o modo completo via MCP.
+1. **Verifique a prontidão e use o CodeSteer Atlas quando fizer sentido (opcional/sugerido):** execute `codesteer-reforge doctor` para auditar ambiente e IDEs. O **CodeSteer Atlas não é mandatório** — o Reforge funciona 100% em modo autônomo; em projetos médios/grandes, sugerimos rodar `atlas-index --workspace /caminho/do/legado` para reduzir tokens e obter *blast radius* imediato.
 2. **Nunca modifique o código legado analisado:** o Reforge trabalha em modo estritamente *read-only* sobre o repositório original. Toda análise fica confinada em `.reforge/` (ou `.reforge/modules/<slug>/`).
 3. **Escolha o modo correto para o porte do projeto (nunca tente *Big Bang* em monolitos):**
    - **Projeto pequeno (até ~50k LOC / 5–20 telas):** use o modo padrão sem `--module` (`.reforge/`).
    - **Projeto médio ou grande (50k–1M+ LOC / 20–500+ telas / múltiplos times):** use obrigatoriamente **`--module <slug>`** (`.reforge/modules/<slug>/`), atacando 1 domínio ou *Bounded Context* por vez (padrão *Strangler Fig*).
 4. **Respeite os 3 Gates Humanos (HITL):** nenhum agente pode autoaprovar gates.
-   - **Gate 1:** resolva todos os itens 🟡 `INFERRED` e 🔴 `GAP` e valide o *Shadow IT* antes da Fase 2.
+   - **Gate 1:** resolva todos os itens 🟡 `INFERRED`, 🔴 `GAP` e `unknown_lifecycle` abertos/reabertos e valide o *Shadow IT* antes da Fase 2 *(para binários sem fonte, você também pode importar evidência estática autenticada com `codesteer-reforge evidence import`)*.
    - **Gate 2:** abra e teste o protótipo clicável `prototype/index.html` no navegador e confirme `PASS` nos juízes antes da Fase 4.
    - **Gate 3:** valide a entrega com *Outcome Parity* implementada no projeto alvo (em qualquer harness ou fluxo) antes de fechar a fatia.
-5. **Confie nos validadores determinísticos, não na memória do chat:** rode `codesteer-reforge check` e `codesteer-reforge klm --fail-on-regression` antes de aprovar qualquer gate.
-6. **Faça pausas limpas de sessão entre módulos pesados:** como todo o estado vive em `state.json` e nos arquivos YAML/MD em disco, encerre conversas longas e retome numa conversa nova rodando `codesteer-reforge status`.
+5. **Confie nos validadores determinísticos, não na memória do chat:** rode `codesteer-reforge check`, `codesteer-reforge inspect --view unknowns` e `codesteer-reforge klm --fail-on-regression` antes de aprovar qualquer gate.
+6. **Faça pausas limpas de sessão entre módulos pesados:** como todo o estado vive em `state.json` e nos arquivos YAML/MD em disco, encerre conversas longas e retome numa conversa nova rodando `codesteer-reforge status` e `codesteer-reforge inspect --view summary`.
 7. **Exporte uma *Thin Slice* por vez para o projeto alvo:** cada fatia exportada via `codesteer-reforge export` vai para `reforge-handoff/slices/<slug>/` (ou para o `--output-dir` / `--format` que seu harness preferir), pronta para uma branch/worktree dedicada e um PR enxuto.
 
 ---
@@ -264,16 +264,23 @@ Seguir estas 7 regras operacionais garante precisão, baixo custo de tokens e ze
 O repositório traz um dossiê completo pronto em [`examples/order-release-reforge/`](examples/order-release-reforge/) consolidando **6 telas legadas + 1 planilha Excel (*Shadow IT*) em 1 workspace**, com protótipo HTML clicável:
 
 ```bash
-# 1. Validar schemas JSON Draft 2020-12 e fechamento matemático 100% das 5 invariantes
+# 1. Validar ambiente, schemas, ativos canônicos e ferramentas opcionais
+codesteer-reforge doctor
+
+# 2. Validar schemas JSON Draft 2020-12 e fechamento matemático 100% + autoridade epistêmica
 codesteer-reforge check examples/order-release-reforge
 
-# 2. Calcular o ganho ergonômico KLM-GOMS (esperado: 29.78s -> 5.42s, -81.80%, 6 -> 0 trocas de tela)
+# 3. Inspecionar resumo e regras paginadas sob orçamento de entrega (32 KiB)
+codesteer-reforge inspect examples/order-release-reforge --view summary
+codesteer-reforge inspect examples/order-release-reforge --view rules --limit 10 --json
+
+# 4. Calcular o ganho ergonômico KLM-GOMS (esperado: 29.78s -> 5.42s, -81.80%, 6 -> 0 trocas de tela)
 codesteer-reforge klm examples/order-release-reforge --fail-on-regression --min-reduction 30
 
-# 3. Rodar a suíte determinística de calibração (1 caso válido + 3 casos com defeitos plantados)
+# 5. Rodar a suíte determinística de calibração (1 caso válido + 4 casos com defeitos plantados)
 codesteer-reforge eval
 
-# 4. Abrir o protótipo clicável autocontido no navegador
+# 6. Abrir o protótipo clicável autocontido no navegador
 # Linux: xdg-open | Windows (PowerShell): Start-Process | macOS: open
 open examples/order-release-reforge/prototype/index.html
 ```
@@ -283,14 +290,15 @@ No protótipo aberto no navegador, teste os atalhos reais (`j`/`k`/setas, `F2` e
 ### B. Projeto Pequeno — Fluxo Padrão (`.reforge/`)
 
 ```bash
-# 1. Indexar o codebase com CodeSteer Atlas (recomendado)
+# 1. (Opcional / sugerido) Indexar o codebase com CodeSteer Atlas
 atlas-index --workspace /caminho/do/legado
 
 # 2. Inicializar em modo read-only (detecta default_atlas, vb6 ou delphi automaticamente)
 codesteer-reforge init --repo /caminho/do/legado --write-inventory
 
-# 3. Acompanhar estado físico da sessão
+# 3. Acompanhar estado físico da sessão e resumo paginado
 codesteer-reforge status --repo /caminho/do/legado
+codesteer-reforge inspect /caminho/do/legado --view summary
 ```
 
 Acione a skill **`reforge-orchestrator`** na sua IDE para conduzir as 4 fases com os gates determinísticos:
@@ -330,7 +338,7 @@ codesteer-reforge advance completed --repo /caminho/do/legado
 Em bases grandes (50k–1M+ LOC, ERPs VB6/Delphi/Java/C#/TS ou vários times atuando em paralelo), use **`--module <slug>`** em todos os comandos de sessão. Cada módulo recebe uma árvore 100% isolada em **`.reforge/modules/<slug>/`** (com seu próprio `state.json`, `trace.jsonl`, `discovery/`, `reimagine/`, `prototype/`, `verification/`, `handoff/` e `staging/`):
 
 ```bash
-# 1. Indexar o monolito inteiro uma única vez com o CodeSteer Atlas
+# 1. (Opcional / sugerido em monolitos) Indexar o monolito inteiro uma única vez com o CodeSteer Atlas
 atlas-index --workspace /caminho/do/monolito
 
 # 2. Inicializar módulos independentes (podem evoluir em paralelo, por times diferentes)
@@ -363,14 +371,18 @@ codesteer-reforge export \
 
 ## Referência Rápida da CLI (`codesteer-reforge`)
 
-Todos os comandos de inspeção e validação suportam `--json` para automação, e os 8 comandos de sessão aceitam `--module <slug>` (`-m`).
+Todos os comandos de inspeção e validação suportam `--json` para automação, e os comandos de sessão aceitam `--module <slug>` (`-m`).
 
 | Comando | Suporta `--module` | O que faz |
 | --- | :---: | --- |
-| `codesteer-reforge init` | Sim | Inicializa `.reforge/` (ou `.reforge/modules/<slug>/`) em modo read-only, verifica `.code-index/`, detecta stack via `SourceAdapter` e gera inventário inicial |
+| `codesteer-reforge doctor` | Sim | Diagnostica prontidão de Python, schemas, ativos canônicos, instalações multi-IDE, integridade de evidências e ferramentas opcionais (o CodeSteer Atlas nunca bloqueia prontidão) |
+| `codesteer-reforge init` | Sim | Inicializa `.reforge/` (ou `.reforge/modules/<slug>/`) em modo read-only, detecta `.code-index/` opcional, seleciona `SourceAdapter` e gera inventário inicial |
 | `codesteer-reforge status` | Sim | Exibe estado físico da sessão; sem `--module` em projetos multi-módulo, mostra o **painel consolidado de todos os módulos** |
+| `codesteer-reforge inspect` | Sim | Projeta visões compactas e paginadas (`summary`, `rules`, `unknowns`, `screens`, `parity`, `evidence`) respeitando o orçamento de entrega de 32 KiB (`--budget-bytes`, `--offset`, `--limit`) |
+| `codesteer-reforge evidence import` | Sim | Autentica por SHA-256 e importa evidência local ou JSON estruturado externo para `discovery/evidence-bundle.yaml` |
+| `codesteer-reforge evidence verify` | Sim | Audita schema e integridade criptográfica (`evidence_id` / SHA-256) de todos os registros em `discovery/evidence-bundle.yaml` |
 | `codesteer-reforge adapt` | Sim | Executa detecção de stack, staging isolado (`CP1252` / DFM `TPF0`) e extração determinística de telas legadas + alertas `GAP` de binários |
-| `codesteer-reforge check` | Sim | Valida schemas JSON Draft 2020-12 e as 5 invariantes de fechamento matemático (`--phase discovery\|reimagine\|verification\|all`) |
+| `codesteer-reforge check` | Sim | Valida schemas JSON Draft 2020-12, as 5 invariantes de fechamento matemático, autoridade epistêmica (`observed`/`derived`/`inferred`), `unknown_lifecycle` e fecho transitivo `depends_on` |
 | `codesteer-reforge klm` | Sim | Calcula o orçamento KLM-GOMS legado vs. alvo com suporte a `--fail-on-regression`, `--min-reduction` e `--markdown` |
 | `codesteer-reforge gate` | Sim | Registra aprovação ou rejeição humana nos Gates 1, 2 e 3 validando pré-condições físicas em `state.json` |
 | `codesteer-reforge advance` | Sim | Avança a máquina de estados física (`init → discovery → reimagine → verification → handoff → completed`) bloqueando transições inválidas |
@@ -385,19 +397,22 @@ Todos os comandos de inspeção e validação suportam `--json` para automação
 
 ```text
 codesteer-reforge/
+├── .claude-plugin/               # Manifesto nativo de plugin e marketplace para Claude Code
+├── .codex-plugin/                # Manifesto nativo de plugin para Codex
+├── .cursor-plugin/               # Manifesto nativo de plugin para Cursor Marketplace
 ├── .github/workflows/ci.yml      # CI automatizado (Linux, Windows e macOS — Python 3.11/3.12)
 ├── .memory-bank/constitution.md  # Princípios arquiteturais invioláveis (P1–P8)
-├── .reforge/                     # Fonte canônica distribuída via symlinks para IDEs
+├── .reforge/                     # Fonte canônica distribuída via symlinks/plugins para IDEs
 │   ├── skills/                   # 12 skills (init, orchestrator, 4 Discovery, 4 Reimagine, 2 Verification/Handoff)
 │   └── agents/                   # 2 juízes read-only (chesterton-sentinel.md, ux-ergonomics-judge.md)
 ├── adapters/                     # Camada plugável SourceAdapter (base, registry, default_atlas, vb6/, delphi/)
-├── codesteer_reforge/            # CLI Typer, instalador multi-IDE, exportador agnóstico de Thin Slices e eval runner
-├── scripts/                      # Motores determinísticos (trace.py, ledger_check.py, klm_calc.py, adapter_runner.py)
-├── schemas/                      # 5 JSON Schemas canônicos Draft 2020-12
+├── codesteer_reforge/            # CLI Typer, doctor, instalador multi-IDE, exportador agnóstico de Thin Slices e eval runner
+├── scripts/                      # Motores determinísticos (trace.py, ledger_check.py, klm_calc.py, adapter_runner.py, evidence.py)
+├── schemas/                      # 6 JSON Schemas canônicos Draft 2020-12 (incl. evidence-bundle.schema.json)
 ├── examples/order-release-reforge/ # Exemplo ponta-a-ponta com protótipo HTML clicável autocontido
-├── evals/                        # Suíte de calibração (caso válido + 3 casos com defeitos plantados)
+├── evals/                        # Suíte de calibração (caso válido + 4 casos com defeitos plantados)
 ├── docs/                         # Arquitetura, UX/Event Storming, Oráculo de Paridade, Handoff de Thin Slices, Adapters e ADRs
-└── tests/                        # Suíte pytest (unitários, integração, regressão VB6/Delphi, multi-módulo e piloto E2E)
+└── tests/                        # Suíte pytest (unitários, integração, regressão VB6/Delphi, evidências, doctor, multi-módulo e piloto E2E)
 ```
 
 ---
@@ -406,12 +421,12 @@ codesteer-reforge/
 
 | Documento / Diretório | Propósito |
 | --- | --- |
-| [`docs/arquitetura.md`](docs/arquitetura.md) | Arquitetura em camadas, catálogo dos 10 agentes, 2 juízes e 4 scripts determinísticos |
+| [`docs/arquitetura.md`](docs/arquitetura.md) | Arquitetura em camadas, catálogo dos 10 agentes, 2 juízes e 5 scripts determinísticos |
 | [`docs/ux-reimaginacao-e-event-storming.md`](docs/ux-reimaginacao-e-event-storming.md) | Guia prático de *Event Storming*, OOUX (ORCA), Postura Soberana, KLM-GOMS e protótipo clicável |
-| [`docs/oraculo-de-paridade.md`](docs/oraculo-de-paridade.md) | *Outcome Parity*, 5 vereditos, *Intended Divergence Registry*, `ledger_check.py` e juízes adversariais |
+| [`docs/oraculo-de-paridade.md`](docs/oraculo-de-paridade.md) | *Outcome Parity*, 5 vereditos, *Intended Divergence Registry*, autoridade epistêmica, `ledger_check.py` e juízes adversariais |
 | [`docs/handoff-thin-slices.md`](docs/handoff-thin-slices.md) | Contrato completo de handoff agnóstico de *Thin Slices* (`HANDOFF.md`, `manifest.yaml`, `--format` e `--output-dir`) |
 | [`docs/contrato-adapters.md`](docs/contrato-adapters.md) | Interface `SourceAdapter` e detalhes de `DefaultAtlasAdapter`, `VB6Adapter` e `DelphiAdapter` |
-| [`docs/decisoes-de-arquitetura.md`](docs/decisoes-de-arquitetura.md) | ADRs fundacionais (`ADR-001` a `ADR-007`) |
+| [`docs/decisoes-de-arquitetura.md`](docs/decisoes-de-arquitetura.md) | ADRs fundacionais (`ADR-001` a `ADR-008`) |
 | [`docs/roadmap-implementacao.md`](docs/roadmap-implementacao.md) | Histórico de execução dos marcos `M0` a `M4` e critérios de aceite |
 | [`docs/exemplos/exemplo-consolidacao-pedido.md`](docs/exemplos/exemplo-consolidacao-pedido.md) | Walkthrough didático da consolidação de 6 telas + 1 planilha *Shadow IT* em 1 workspace |
 | [`schemas/`](schemas/) | JSON Schemas canônicos Draft 2020-12 |

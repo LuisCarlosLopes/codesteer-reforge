@@ -20,9 +20,9 @@ Conduzir o pipeline completo do **CodeSteer Reforge** de forma determinística e
 - Repositório legado previamente inicializado com `reforge-init` (presença de `.reforge/state.json` e `.reforge/trace.jsonl`).
 - Acesso às skills canônicas dos **10 agentes** e aos **2 juízes independentes read-only** em `.reforge/`.
 - Ferramentas operacionais:
-  - **CodeSteer Atlas MCP** (`atlas_status`, `atlas_brief`, `atlas_graph`, `atlas_search`, `atlas_context`, `atlas_expand`) — opcional/recomendado na Camada 0;
-  - **CodeSteer File Reader MCP** (leitura cirúrgica de especificações Markdown e tarefas);
-  - **CodeSteer Reforge CLI** (`codesteer-reforge` / `scripts/trace.py`, `scripts/ledger_check.py`, `scripts/klm_calc.py`, `scripts/adapter_runner.py`);
+  - **CodeSteer Atlas MCP** (`atlas_status`, `atlas_brief`, `atlas_graph`, `atlas_search`, `atlas_context`, `atlas_expand`) — **opcional/sugerido** (não mandatório) na Camada 0 para acelerar bases médias/grandes;
+  - **CodeSteer File Reader MCP** (opcional: leitura cirúrgica de especificações Markdown e tarefas);
+  - **CodeSteer Reforge CLI** (`codesteer-reforge`: `doctor`, `inspect`, `evidence`, `status`, `check`, `klm`, `gate`, `advance`, `export` / `scripts/trace.py`, `scripts/ledger_check.py`, `scripts/klm_calc.py`, `scripts/adapter_runner.py`, `scripts/evidence.py`);
   - **Destino de handoff agnóstico:** dossiês autossuficientes de *Thin Slices* exportáveis para qualquer harness de implementação, IDE agêntica ou equipe de engenharia.
 
 ---

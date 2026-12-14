@@ -63,13 +63,15 @@ Execute os quatro vetores abaixo em sequência rigorosa. Qualquer falha crítica
      - **Camada de UI / Protótipo:** botão/atalho bloqueia visualmente ou exige condição/papel antes de executar (verificado no `workspaces/*.md` e `prototype/index.html`).
   4. **Critério de `BLOCK`:** qualquer ação crítica exposta sem `state_guard` explícito no domínio **E** na UI.
 
-### Vetor 3 — Zero Lacunas `GAP` Abertas e Governança de `DIV-*`
-- Audite a integridade da escala de confiança e do registro de divergências:
-  1. Verifique `rule-ledger.yaml`: **nenhum** item com `confidence: GAP` pode avançar para uma fatia executável sem resolução explícita validada por humano (atualizado para `CONFIRMED` com evidência ou formalmente isolado/aposentado com aprovação humana).
-  2. Verifique `rule-decisions.yaml`: todo veredito `EVOLVE`, `AUTOMATE` ou `ABSORB_SHADOW` deve referenciar um `intended_divergence_id` (`DIV-NNN`).
-  3. Verifique `intended-divergence-log.md`: cada `DIV-NNN` referenciado deve existir no documento contendo (a) origem legada, (b) comportamento antigo vs. novo, (c) justificativa e (d) aprovação humana explícita (Gate 1 ou Gate 2).
-  4. Verifique itens `RETIRE`: confirme que a aposentadoria tem `rationale` sólido e `approved_by` humano — bloqueie aposentadoria silenciosa de regra de negócio/fiscal mascarada como "limpeza técnica".
-  5. **Critério de `BLOCK`:** qualquer `GAP` não resolvido, `DIV-*` ausente/não aprovado, ou `RETIRE` sem justificativa e aprovação humana.
+### Vetor 3 — Zero Lacunas `GAP` Abertas, Autoridade Epistêmica e Governança de `DIV-*`
+- Audite a integridade da escala de confiança, da autoridade de evidência, do ciclo de vida de incertezas e do registro de divergências:
+  1. Verifique `rule-ledger.yaml`: **nenhum** item com `confidence: GAP` ou `unknown_lifecycle.status` em `open`/`reopened` pode avançar para uma fatia executável sem resolução explícita validada por humano (atualizado para `CONFIRMED` com evidência `observed`/`derived` ou formalmente aposentado com `RETIRE`).
+  2. Verifique **autoridade epistêmica**: nenhuma regra `CONFIRMED` pode declarar `origin.evidence_authority: inferred` nem apontar para registro `inferred` ou adulterado em `discovery/evidence-bundle.yaml`.
+  3. Verifique **fecho transitivo (`depends_on`)**: nenhuma regra ativa pode depender transitivamente de regra com `GAP`/unknown ativo, e nenhuma regra `PRESERVE` pode depender de regra aposentada (`RETIRE`) sem `EVOLVE`/`DIV-*`.
+  4. Verifique `rule-decisions.yaml`: todo veredito `EVOLVE`, `AUTOMATE` ou `ABSORB_SHADOW` deve referenciar um `intended_divergence_id` (`DIV-NNN`).
+  5. Verifique `intended-divergence-log.md`: cada `DIV-NNN` referenciado deve existir no documento contendo (a) origem legada, (b) comportamento antigo vs. novo, (c) justificativa e (d) aprovação humana explícita (Gate 1 ou Gate 2).
+  6. Verifique itens `RETIRE`: confirme que a aposentadoria tem `rationale` sólido e `approved_by` humano — bloqueie aposentadoria silenciosa de regra de negócio/fiscal mascarada como "limpeza técnica".
+  7. **Critério de `BLOCK`:** qualquer `GAP` não resolvido, `unknown_lifecycle` aberto/reaberto, promoção ilegal de `inferred` para `CONFIRMED`, violação transitiva em `depends_on`, `DIV-*` ausente/não aprovado, ou `RETIRE` sem justificativa e aprovação humana.
 
 ### Vetor 4 — Quebras Silenciosas de Contrato *Downstream* (Lei de Hyrum)
 - Verifique `target-architecture.md`, `target-data-model.md`, `thin-slices.yaml` e os artefatos de origem:
@@ -83,7 +85,7 @@ Execute os quatro vetores abaixo em sequência rigorosa. Qualquer falha crítica
 
 | Veredito | Condição Exata | Efeito no Gate 2 |
 | --- | --- | --- |
-| **`PASS`** | `codesteer-reforge check --phase all` retorna código `0` **E** zero achados bloqueantes nos 4 vetores (todas as regras `PRESERVE` alocadas com fidelidade, todos os comandos críticos com `state_guard` no domínio e na UI, zero `GAP` aberto, todos os `DIV-*` aprovados, zero quebra silenciosa *downstream*). | Libera auditoria do `chesterton-sentinel` para o Gate 2. |
+| **`PASS`** | `codesteer-reforge check --phase all` retorna código `0` **E** zero achados bloqueantes nos 4 vetores (todas as regras `PRESERVE` alocadas com fidelidade, todos os comandos críticos com `state_guard` no domínio e na UI, zero `GAP`/unknown aberto, autoridade epistêmica íntegra, todos os `DIV-*` aprovados, zero quebra silenciosa *downstream*). | Libera auditoria do `chesterton-sentinel` para o Gate 2. |
 | **`BLOCK`** | Falha no `ledger_check.py` **OU** ≥ 1 achado crítico em qualquer um dos 4 vetores adversariais. | **Bloqueia imediatamente o Gate 2** e impede o avanço para a Fase 4 (`slice-packager`). |
 
 ---
@@ -94,6 +96,7 @@ Os critérios deste juiz são calibrados continuamente contra a suíte de casos 
 - `00-valid-order-release` → deve resultar em **`PASS`** (zero falso positivo).
 - `01-planted-missing-preserve-rule` → deve resultar em **`BLOCK`** (Vetor 1 + `ledger_check`).
 - `02-planted-illegal-transition-and-gap` → deve resultar em **`BLOCK`** (Vetores 2 e 3 + `ledger_check`).
+- `04-planted-inferred-authority-and-reopened-unknown` → deve resultar em **`BLOCK`** (Vetor 3 + `ledger_check`).
 
 ---
 

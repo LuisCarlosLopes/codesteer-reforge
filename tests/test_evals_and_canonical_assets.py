@@ -53,13 +53,13 @@ def _parse_frontmatter(markdown_path: Path) -> dict:
     return data
 
 
-def test_eval_suite_passes_all_four_calibration_cases() -> None:
-    """Executa run_eval_suite() sobre evals/cases/ e garante 4/4 casos aprovados sem falso positivo."""
+def test_eval_suite_passes_all_five_calibration_cases() -> None:
+    """Executa run_eval_suite() sobre evals/cases/ e garante 5/5 casos aprovados sem falso positivo."""
     report = run_eval_suite(EVALS_DIR)
 
     assert report.passed is True
-    assert report.total_cases == 4
-    assert report.passed_cases == 4
+    assert report.total_cases == 5
+    assert report.passed_cases == 5
     assert report.failed_cases == 0
 
     by_id = {result.case_id: result for result in report.results}
@@ -92,6 +92,15 @@ def test_eval_suite_passes_all_four_calibration_cases() -> None:
         for msg in case_03.findings_by_detector["ux-ergonomics-judge"]
     )
 
+    # Caso 04: autoridade epistêmica inferred em CONFIRMED, unknown reaberto e dependência transitiva -> BLOCK.
+    case_04 = by_id["04-planted-inferred-authority-and-reopened-unknown"]
+    assert case_04.actual_verdict == "BLOCK"
+    assert set(case_04.expected_detectors).issubset(set(case_04.triggered_detectors))
+    ledger_04 = case_04.findings_by_detector["ledger_check"]
+    assert any("INVALID_EVIDENCE_AUTHORITY" in msg for msg in ledger_04)
+    assert any("REOPENED_UNKNOWN" in msg for msg in ledger_04)
+    assert any("DEPENDENCY_UNRESOLVED_GAP" in msg for msg in ledger_04)
+
 
 def test_eval_case_02_detects_planted_defect_def_002c_undocumented_div_001() -> None:
     """Garante que o defeito plantado DEF-002C (DIV-001 ausente do log) é realmente disparado no caso 02."""
@@ -104,6 +113,35 @@ def test_eval_case_02_detects_planted_defect_def_002c_undocumented_div_001() -> 
         "DEF-002C (DIV-001 ausente em intended-divergence-log.md) não foi detectado pelo ledger_check "
         f"no caso 02. Achados atuais: {ledger_findings}"
     )
+
+
+def test_marketplace_plugin_manifests_are_valid_and_aligned() -> None:
+    """Valida os manifestos nativos de marketplace (.claude-plugin, .codex-plugin e .cursor-plugin)."""
+    import json
+    from codesteer_reforge import __version__
+    from tests.conftest import REPO_ROOT
+
+    plugin_files = (
+        REPO_ROOT / ".claude-plugin" / "plugin.json",
+        REPO_ROOT / ".codex-plugin" / "plugin.json",
+        REPO_ROOT / ".cursor-plugin" / "plugin.json",
+    )
+    for manifest_path in plugin_files:
+        assert manifest_path.is_file(), f"Manifesto de plugin ausente: {manifest_path}"
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        assert data["name"] == "codesteer-reforge"
+        assert data["version"] == __version__
+        skills_rel = data["skills"]
+        assert (REPO_ROOT / skills_rel).is_dir(), f"Diretório skills inválido em {manifest_path}: {skills_rel}"
+        if "agents" in data:
+            assert (REPO_ROOT / data["agents"]).is_dir()
+
+    marketplace_path = REPO_ROOT / ".claude-plugin" / "marketplace.json"
+    assert marketplace_path.is_file()
+    mp = json.loads(marketplace_path.read_text(encoding="utf-8"))
+    assert mp["name"] == "codesteer-reforge"
+    assert len(mp["plugins"]) == 1
+    assert mp["plugins"][0]["name"] == "codesteer-reforge"
 
 
 def test_canonical_skills_and_judges_structure_frontmatter_and_harness_agnosticism() -> None:

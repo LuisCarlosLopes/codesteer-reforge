@@ -1,0 +1,23 @@
+version: 1
+case_id: "04-planted-inferred-authority-and-reopened-unknown"
+expected_verdict: BLOCK
+expected_detectors:
+  - ledger_check
+  - chesterton-sentinel
+description: "Defeitos epistemicos plantados: (1) regra BR-001 marcada como CONFIRMED com origin.evidence_authority='inferred' (promocao silenciosa ilegal); (2) regra BR-002 com unknown_lifecycle reaberto (status='reopened', revision=2); (3) item SH-001 dependente (depends_on) de BR-002 violando o fecho transitivo."
+planted_defects:
+  - id: DEF-004A
+    category: invalid_evidence_authority_promotion
+    target_file: "discovery/rule-ledger.yaml"
+    rule_id: "BR-001"
+    details: "BR-001 afirma confidence=CONFIRMED mas declara origin.evidence_authority='inferred', violando a autoridade epistemica."
+  - id: DEF-004B
+    category: reopened_residual_unknown
+    target_file: "discovery/rule-ledger.yaml"
+    rule_id: "BR-002"
+    details: "BR-002 possui unknown_lifecycle.status='reopened' (revision=2) em regra ativa, exigindo bloqueio imediato."
+  - id: DEF-004C
+    category: transitive_dependency_on_unresolved_unknown
+    target_file: "discovery/rule-ledger.yaml"
+    rule_id: "SH-001"
+    details: "SH-001 declara depends_on=['BR-002'], herdando incerteza reaberta no fecho transitivo."
