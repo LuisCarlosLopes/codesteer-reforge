@@ -15,6 +15,11 @@ from rich.table import Table
 from codesteer_reforge import __version__
 from codesteer_reforge.doctor import DoctorCheck, run_doctor
 from codesteer_reforge.eval_runner import run_eval_suite
+from codesteer_reforge.ide_selector import (
+    IDE_DISPLAY_NAMES,
+    SelectionCancelledError,
+    select_ides_interactively,
+)
 from codesteer_reforge.installer import SUPPORTED_IDES, VALID_SCOPES, install_reforge_assets
 from codesteer_reforge.paths import (
     list_reforge_modules,
@@ -612,12 +617,15 @@ def adapt_cmd(
 @app.command("install")
 def install_cmd(
     ide: Annotated[
-        str,
+        str | None,
         typer.Option(
             "--ide",
-            help=f"IDE alvo: 'all' ou lista separada por vírgula ({', '.join(SUPPORTED_IDES)}).",
+            help=(
+                f"IDE alvo: 'all' ou lista separada por vírgula ({', '.join(SUPPORTED_IDES)}). "
+                "Se omitido, abre uma lista interativa de seleção."
+            ),
         ),
-    ] = "all",
+    ] = None,
     scope: Annotated[
         str,
         typer.Option(
@@ -664,9 +672,41 @@ def install_cmd(
     ] = False,
 ) -> None:
     """Distribui skills e subagentes de .reforge/ para as IDEs/harnesses suportados (symlinks/cópia gerenciada + TOML no Codex)."""
+    selected_ide_arg: str | list[str]
+    if ide is None:
+        if as_json:
+            err_console.print(
+                "[bold red]Erro na instalação multi-IDE:[/bold red] "
+                "Em modo --json, informe explicitamente --ide (ex.: --ide cursor ou --ide all)."
+            )
+            raise typer.Exit(code=1)
+
+        try:
+            chosen_ides = select_ides_interactively(
+                scope=scope,
+                uninstall=uninstall,
+                dry_run=dry_run,
+                console=console,
+            )
+        except ValueError as exc:
+            err_console.print(f"[bold red]Erro na instalação multi-IDE:[/bold red] {exc}")
+            raise typer.Exit(code=1) from exc
+        except SelectionCancelledError as exc:
+            err_console.print(
+                "[yellow]Operação cancelada.[/yellow] "
+                "Para executar sem menu interativo, informe [cyan]--ide <nome|all>[/cyan]."
+            )
+            raise typer.Exit(code=130) from exc
+
+        selected_labels = ", ".join(IDE_DISPLAY_NAMES.get(name, name) for name in chosen_ides)
+        console.print(f"[bold cyan]IDEs selecionadas:[/bold cyan] {selected_labels}")
+        selected_ide_arg = chosen_ides
+    else:
+        selected_ide_arg = ide
+
     try:
         report = install_reforge_assets(
-            ide=ide,
+            ide=selected_ide_arg,
             scope=scope,
             target_root=target,
             dry_run=dry_run,

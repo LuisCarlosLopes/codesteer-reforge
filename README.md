@@ -212,10 +212,14 @@ codesteer-reforge update
 O diretório canônico [`.reforge/`](.reforge/) contém as **12 skills** (`.reforge/skills/`) e os **2 juízes read-only** (`.reforge/agents/`). Distribua-os de forma idempotente para as IDEs e harnesses suportados:
 
 ```bash
+# Modo interativo: abre a lista de opções para escolher em qual(is) IDE(s) instalar
+codesteer-reforge install
+codesteer-reforge install --scope global
+
 # Simular sem alterar nada (dry-run)
 codesteer-reforge install --ide all --dry-run
 
-# Instalar globalmente para todas as IDEs/harnesses suportados
+# Instalar globalmente para todas as IDEs/harnesses suportados (sem prompt)
 codesteer-reforge install --ide all --scope global
 
 # Ou instalar apenas em alvos específicos no projeto atual
