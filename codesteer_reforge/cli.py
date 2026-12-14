@@ -13,6 +13,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from codesteer_reforge import __version__
+from codesteer_reforge.doctor import DoctorCheck, run_doctor
 from codesteer_reforge.eval_runner import run_eval_suite
 from codesteer_reforge.installer import SUPPORTED_IDES, VALID_SCOPES, install_reforge_assets
 from codesteer_reforge.paths import (
@@ -39,6 +40,15 @@ from codesteer_reforge.updater import (
 )
 from scripts._platform import configure_utf8_stdio
 from scripts.adapter_runner import run_adapter
+from scripts.evidence import (
+    DEFAULT_DELIVERY_BUDGET_BYTES,
+    VALID_AUTHORITIES,
+    VALID_INSPECT_VIEWS,
+    VALID_SOURCE_KINDS,
+    import_evidence_to_bundle,
+    inspect_reforge_view,
+    verify_evidence_bundle,
+)
 from scripts.klm_calc import evaluate_klm_budget, format_klm_markdown
 from scripts.ledger_check import VALID_PHASES, check_reforge_dir
 from scripts.trace import (
@@ -319,8 +329,10 @@ def status_cmd(
         _emit_json(payload)
         return
 
-    atlas_label = "[green]Ativo (.code-index)[/green]" if state.get("atlas_indexed") else (
-        "[yellow]Fallback gracioso (sem .code-index)[/yellow]"
+    atlas_label = (
+        "[green]Ativo (.code-index)[/green]"
+        if state.get("atlas_indexed")
+        else "[cyan]Modo autônomo (Atlas sugerido/opcional; sem .code-index)[/cyan]"
     )
     module_line = f"[bold]Módulo:[/bold] [magenta]{active_module}[/magenta]\n" if active_module else ""
     header = (
@@ -330,7 +342,7 @@ def status_cmd(
         f"[bold]Diretório Reforge:[/bold] {reforge_dir}\n"
         f"[bold]Fase atual:[/bold] [cyan]{state.get('current_phase', '-')}[/cyan]\n"
         f"[bold]Adaptador:[/bold] {state.get('adapter', '-')}\n"
-        f"[bold]CodeSteer Atlas:[/bold] {atlas_label}"
+        f"[bold]CodeSteer Atlas (opcional):[/bold] {atlas_label}"
     )
     console.print(Panel(header, title="CodeSteer Reforge — Status da Sessão", expand=False))
 
@@ -477,7 +489,7 @@ def init_cmd(
     atlas_status = (
         "[green]Índice .code-index encontrado[/green]"
         if atlas_indexed
-        else "[yellow]Sem .code-index (rode 'atlas-index --workspace .' para melhor precisão e menor uso de tokens)[/yellow]"
+        else "[cyan]Opcional/Sugerido — operando em modo autônomo (dica: 'atlas-index --workspace .' reduz tokens em bases grandes)[/cyan]"
     )
     module_line = f"[bold]Módulo:[/bold] [magenta]{normalized_module}[/magenta]\n" if normalized_module else ""
     body = (
@@ -1370,6 +1382,426 @@ def update_cmd(
             "\n[dim]Dica: se você instalou skills/juízes com --copy (ex.: Windows sem symlink), "
             "rode 'codesteer-reforge install --ide all --scope global' para sincronizá-los.[/dim]"
         )
+
+
+def _format_doctor_status(status: str) -> str:
+    """Formata o status de uma verificação do doctor com cores Rich."""
+    mapping = {
+        "ok": "[bold green]OK[/bold green]",
+        "warn": "[bold yellow]WARN[/bold yellow]",
+        "fail": "[bold red]FAIL[/bold red]",
+        "not_configured": "[dim]OPCIONAL[/dim]",
+    }
+    return mapping.get(status, status)
+
+
+def _render_doctor_table(title: str, checks: list[DoctorCheck]) -> None:
+    """Renderiza uma tabela Rich de verificações do comando doctor."""
+    table = Table(title=title)
+    table.add_column("Verificação", style="cyan")
+    table.add_column("Status", justify="center")
+    table.add_column("Resumo")
+    table.add_column("Remediação / Dica", style="dim")
+    for check in checks:
+        table.add_row(
+            check.check_id,
+            _format_doctor_status(check.status),
+            check.summary,
+            check.remediation or "-",
+        )
+    console.print(table)
+
+
+@app.command("doctor")
+def doctor_cmd(
+    ide: Annotated[
+        str | None,
+        typer.Option(
+            "--ide",
+            help=f"Audita explicitamente IDE(s) específica(s) ({', '.join(SUPPORTED_IDES)} ou 'all').",
+        ),
+    ] = None,
+    scope: Annotated[
+        str,
+        typer.Option(
+            "--scope",
+            help=f"Escopo da auditoria de IDEs: {', '.join(VALID_SCOPES)} (padrão: project).",
+        ),
+    ] = "project",
+    target: Annotated[
+        Path | None,
+        typer.Option(
+            "--target",
+            "-t",
+            help="Diretório do projeto alvo ao auditar --scope project.",
+        ),
+    ] = None,
+    repo: Annotated[
+        Path | None,
+        typer.Option(
+            "--repo",
+            "-r",
+            help="Repositório legado opcional para verificar sessão .reforge/, evidências e índice Atlas.",
+        ),
+    ] = None,
+    module: Annotated[
+        str | None,
+        typer.Option(
+            "--module",
+            "-m",
+            help="Slug do módulo em projetos multi-módulo (.reforge/modules/<slug>/).",
+        ),
+    ] = None,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emite o relatório completo de prontidão em JSON."),
+    ] = False,
+) -> None:
+    """Diagnostica prontidão do ambiente, IDEs, ferramentas opcionais (Atlas) e sessão."""
+    try:
+        normalized_module = validate_module_slug(module) if module is not None else None
+        report = run_doctor(
+            ide=ide,
+            scope=scope,
+            target=target,
+            repo=repo,
+            module=normalized_module,
+        )
+    except ValueError as exc:
+        if as_json:
+            _emit_json({"healthy": False, "error": str(exc)})
+        else:
+            err_console.print(f"[bold red]Erro no comando doctor:[/bold red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    if as_json:
+        _emit_json(report.to_dict())
+        raise typer.Exit(code=0 if report.healthy else 1)
+
+    status_badge = "[bold green]HEALTHY[/bold green]" if report.healthy else "[bold red]UNHEALTHY[/bold red]"
+    header = (
+        f"[bold]Estado geral:[/bold] {status_badge} (escopo: {report.scope_mode})\n"
+        f"[bold]Versão CLI:[/bold] {report.version}\n"
+        f"[bold]Plataforma:[/bold] {report.platform_info.get('os')} / Python {report.platform_info.get('python')}\n"
+        f"[bold]Nota:[/bold] O CodeSteer Atlas é opcional/sugerido e nunca bloqueia prontidão."
+    )
+    console.print(Panel(header, title="CodeSteer Reforge — Doctor (Diagnóstico de Prontidão)", expand=False))
+
+    _render_doctor_table("Ambiente & Ativos Obrigatórios", report.required_checks)
+    _render_doctor_table(f"Instalações Multi-IDE ({scope})", report.ide_checks)
+    _render_doctor_table("Ferramentas Complementares (Sugeridas / Opcionais)", report.optional_checks)
+    if report.session_checks:
+        _render_doctor_table("Sessão do Repositório Alvo", report.session_checks)
+
+    if report.remediation_commands:
+        console.print("\n[bold]Ações recomendadas:[/bold]")
+        for cmd in report.remediation_commands:
+            console.print(f"  [cyan]{cmd}[/cyan]")
+
+    raise typer.Exit(code=0 if report.healthy else 1)
+
+
+@app.command("inspect")
+def inspect_cmd(
+    target: Annotated[
+        Path,
+        typer.Argument(
+            help="Diretório do repositório legado, .reforge/ ou dossiê standalone.",
+        ),
+    ] = Path("."),
+    module: Annotated[
+        str | None,
+        typer.Option(
+            "--module",
+            "-m",
+            help="Slug do módulo em projetos grandes (.reforge/modules/<slug>/).",
+        ),
+    ] = None,
+    view: Annotated[
+        str,
+        typer.Option(
+            "--view",
+            help=f"Visão projetada: {', '.join(VALID_INSPECT_VIEWS)} (padrão: summary).",
+        ),
+    ] = "summary",
+    offset: Annotated[
+        int,
+        typer.Option("--offset", min=0, help="Deslocamento inicial da página (padrão: 0)."),
+    ] = 0,
+    limit: Annotated[
+        int,
+        typer.Option("--limit", min=1, help="Quantidade máxima de itens por página (padrão: 20)."),
+    ] = 20,
+    budget_bytes: Annotated[
+        int,
+        typer.Option(
+            "--budget-bytes",
+            min=512,
+            help=f"Orçamento máximo de entrega inline em bytes UTF-8 (padrão: {DEFAULT_DELIVERY_BUDGET_BYTES}).",
+        ),
+    ] = DEFAULT_DELIVERY_BUDGET_BYTES,
+    confidence: Annotated[
+        str | None,
+        typer.Option("--confidence", help="Filtra regras por confiança (CONFIRMED, INFERRED ou GAP)."),
+    ] = None,
+    domain: Annotated[
+        str | None,
+        typer.Option("--domain", help="Filtra regras por domínio de negócio."),
+    ] = None,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emite a visão paginada em JSON com metadados de delivery budget."),
+    ] = False,
+) -> None:
+    """Projeta resumos e páginas controladas por orçamento de contexto sobre artefatos .reforge/."""
+    reforge_dir = _resolve_cli_reforge_dir(target, module)
+    try:
+        payload = inspect_reforge_view(
+            reforge_dir,
+            view=view,
+            offset=offset,
+            limit=limit,
+            budget_bytes=budget_bytes,
+            confidence=confidence,
+            domain=domain,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        if as_json:
+            _emit_json({"error": str(exc)})
+        else:
+            err_console.print(f"[bold red]Erro ao inspecionar artefatos:[/bold red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    if as_json:
+        _emit_json(payload)
+        return
+
+    if view == "summary":
+        counts = payload["counts"]
+        conf = counts["confidence"]
+        body = (
+            f"[bold]Projeto:[/bold] {payload['project']}\n"
+            f"[bold]Diretório:[/bold] {payload['reforge_dir']}\n"
+            f"[bold]Regras:[/bold] {counts['rules_total']} "
+            f"(CONFIRMED={conf['CONFIRMED']}, INFERRED={conf['INFERRED']}, GAP={conf['GAP']})\n"
+            f"[bold]Unknowns ativos (lifecycle):[/bold] {counts['active_unknown_lifecycle']}\n"
+            f"[bold]Decisões:[/bold] {counts['decisions_total']} | "
+            f"[bold]Workspaces:[/bold] {counts['workspaces_total']} | "
+            f"[bold]Paridade:[/bold] {counts['parity_entries_total']}\n"
+            f"[bold]Telas legadas:[/bold] {counts['legacy_screens_total']} | "
+            f"[bold]Binários GAP:[/bold] {counts['unreadable_binaries_total']}\n"
+            f"[bold]Evidências autenticadas:[/bold] {counts['evidence_records_total']}"
+        )
+        console.print(Panel(body, title="CodeSteer Reforge — Resumo Compacto (inspect)", expand=False))
+        if payload.get("binary_gap_hint"):
+            console.print(f"[yellow]Dica:[/yellow] {payload['binary_gap_hint']}")
+        return
+
+    items = payload.get("items") or []
+    delivery = payload.get("delivery") or {}
+    table = Table(
+        title=(
+            f"Inspect [{view}] — {delivery.get('returned_items', len(items))}/"
+            f"{delivery.get('total_items', len(items))} item(ns) "
+            f"(offset={delivery.get('offset', 0)}, bytes={delivery.get('returned_bytes', 0)}/"
+            f"{delivery.get('budget_bytes', budget_bytes)})"
+        )
+    )
+    table.add_column("ID / Chave", style="bold cyan")
+    table.add_column("Resumo")
+    table.add_column("Detalhes", style="dim")
+
+    for item in items:
+        key = str(
+            item.get("id")
+            or item.get("rule_id")
+            or item.get("screen_id")
+            or item.get("evidence_id")
+            or "-"
+        )
+        title = str(
+            item.get("title")
+            or item.get("summary")
+            or item.get("oracle_type")
+            or item.get("source_path")
+            or "-"
+        )
+        detail = str(
+            item.get("confidence")
+            or item.get("authority")
+            or item.get("verdict")
+            or item.get("source_path")
+            or "-"
+        )
+        table.add_row(key, title, detail)
+
+    console.print(table)
+    if delivery.get("has_more"):
+        console.print(
+            f"[dim]Próxima página: codesteer-reforge inspect {target} --view {view} "
+            f"--offset {delivery['next_offset']} --limit {limit}[/dim]"
+        )
+
+
+evidence_app = typer.Typer(
+    help="Gerencia e verifica evidências autenticadas locais ou externas em discovery/evidence-bundle.yaml.",
+    no_args_is_help=True,
+)
+app.add_typer(evidence_app, name="evidence")
+
+
+@evidence_app.command("import")
+def evidence_import_cmd(
+    input_file: Annotated[
+        Path,
+        typer.Argument(
+            help="Arquivo local (código, DDL, screenshot) ou JSON estruturado de evidência externa.",
+        ),
+    ],
+    repo: Annotated[
+        Path,
+        typer.Option(
+            "--repo",
+            "-r",
+            help="Repositório legado ou diretório Reforge destino (grava apenas em discovery/evidence-bundle.yaml).",
+        ),
+    ] = Path("."),
+    module: Annotated[
+        str | None,
+        typer.Option(
+            "--module",
+            "-m",
+            help="Slug do módulo em projetos grandes (.reforge/modules/<slug>/).",
+        ),
+    ] = None,
+    provider: Annotated[
+        str,
+        typer.Option(
+            "--provider",
+            help="Provedor da evidência: auto, local, external_inspector ou codesteer_atlas (padrão: auto).",
+        ),
+    ] = "auto",
+    source_kind: Annotated[
+        str | None,
+        typer.Option(
+            "--source-kind",
+            help=f"Tipo de fonte ({', '.join(VALID_SOURCE_KINDS)}).",
+        ),
+    ] = None,
+    authority: Annotated[
+        str | None,
+        typer.Option(
+            "--authority",
+            help=f"Autoridade epistêmica ({', '.join(VALID_AUTHORITIES)}).",
+        ),
+    ] = None,
+    location: Annotated[
+        str | None,
+        typer.Option("--location", help="Localização técnica (ex.: bin/legacy.dll:0x1040 ou arquivo:linha)."),
+    ] = None,
+    summary: Annotated[
+        str | None,
+        typer.Option("--summary", help="Resumo objetivo dos fatos constatados."),
+    ] = None,
+    rule_id: Annotated[
+        list[str] | None,
+        typer.Option("--rule-id", help="Regra(s) BR-NNN/SH-NNN associadas (pode repetir a flag)."),
+    ] = None,
+    limitation: Annotated[
+        list[str] | None,
+        typer.Option("--limitation", help="Limitação explícita da evidência (pode repetir a flag)."),
+    ] = None,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emite o registro autenticado em JSON."),
+    ] = False,
+) -> None:
+    """Importa evidência local ou JSON estruturado externo autenticando por SHA-256 e evidence_id determinístico."""
+    reforge_dir = _resolve_cli_reforge_dir(repo, module)
+    try:
+        result = import_evidence_to_bundle(
+            reforge_dir,
+            input_file,
+            provider=provider,
+            source_kind=source_kind,
+            authority=authority,
+            location=location,
+            summary=summary,
+            rule_ids=rule_id,
+            limitations=limitation,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        if as_json:
+            _emit_json({"imported": False, "error": str(exc)})
+        else:
+            err_console.print(f"[bold red]Erro ao importar evidência:[/bold red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    if as_json:
+        _emit_json(result)
+        return
+
+    rec = result["record"]
+    body = (
+        f"[bold]Status:[/bold] [green]{result['status']}[/green]\n"
+        f"[bold]Evidence ID:[/bold] [cyan]{rec['evidence_id']}[/cyan]\n"
+        f"[bold]Provedor / Fonte:[/bold] {rec['provider']} ({rec['source_kind']})\n"
+        f"[bold]Autoridade:[/bold] {rec['authority']}\n"
+        f"[bold]Localização:[/bold] {rec['location']}\n"
+        f"[bold]Digest SHA-256:[/bold] {rec['artifact_digest']}\n"
+        f"[bold]Bundle:[/bold] {result['bundle_path']} ({result['records_total']} registro(s))"
+    )
+    if rec.get("upstream_evidence_id"):
+        body += f"\n[bold]Upstream ID:[/bold] {rec['upstream_evidence_id']}"
+    console.print(Panel(body, title="Evidência Autenticada Registrada", expand=False))
+
+
+@evidence_app.command("verify")
+def evidence_verify_cmd(
+    target: Annotated[
+        Path,
+        typer.Argument(
+            help="Repositório legado ou diretório Reforge contendo discovery/evidence-bundle.yaml.",
+        ),
+    ] = Path("."),
+    module: Annotated[
+        str | None,
+        typer.Option(
+            "--module",
+            "-m",
+            help="Slug do módulo em projetos grandes (.reforge/modules/<slug>/).",
+        ),
+    ] = None,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emite o resultado da auditoria em JSON."),
+    ] = False,
+) -> None:
+    """Verifica schema e autenticidade criptográfica dos registros em discovery/evidence-bundle.yaml."""
+    reforge_dir = _resolve_cli_reforge_dir(target, module)
+    report = verify_evidence_bundle(reforge_dir)
+
+    if as_json:
+        _emit_json(report)
+        raise typer.Exit(code=0 if report["valid"] else 1)
+
+    if not report["exists"]:
+        console.print(f"[dim]Nenhum evidence-bundle.yaml encontrado em {report['bundle_path']}.[/dim]")
+        raise typer.Exit(code=0)
+
+    if report["valid"]:
+        console.print(
+            f"[bold green]PASS:[/bold green] {report['records_count']} registro(s) autenticado(s) "
+            f"em {report['bundle_path']}."
+        )
+        raise typer.Exit(code=0)
+
+    err_console.print(
+        f"[bold red]FAIL:[/bold red] {len(report['issues'])} falha(s) de integridade em {report['bundle_path']}:"
+    )
+    for issue in report["issues"]:
+        err_console.print(f"  - [{issue.get('code')}] {issue.get('message')}")
+    raise typer.Exit(code=1)
 
 
 if __name__ == "__main__":

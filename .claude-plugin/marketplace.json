@@ -1,0 +1,20 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "codesteer-reforge",
+  "description": "Framework hibrido de modernizacao de sistemas legados com reimaginacao de dominio/UX, oraculo de paridade e handoff agnostico de Thin Slices.",
+  "owner": {
+    "name": "LuisCarlosLopes",
+    "url": "https://github.com/LuisCarlosLopes"
+  },
+  "plugins": [
+    {
+      "name": "codesteer-reforge",
+      "description": "12 skills canonicas e 2 juizes read-only para descoberta, reimaginacao de UX, verificacao adversarial e exportacao de Thin Slices.",
+      "source": {
+        "source": "github",
+        "repo": "LuisCarlosLopes/codesteer-reforge"
+      },
+      "category": "development"
+    }
+  ]
+}

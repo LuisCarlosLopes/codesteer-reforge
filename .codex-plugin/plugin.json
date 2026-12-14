@@ -1,0 +1,39 @@
+{
+  "name": "codesteer-reforge",
+  "version": "0.1.0",
+  "description": "Engenharia reversa, reimaginacao de dominio/UX e oraculo de paridade para modernizacao de sistemas legados com handoff agnostico de Thin Slices.",
+  "author": {
+    "name": "LuisCarlosLopes",
+    "url": "https://github.com/LuisCarlosLopes"
+  },
+  "homepage": "https://github.com/LuisCarlosLopes/codesteer-reforge",
+  "repository": "https://github.com/LuisCarlosLopes/codesteer-reforge",
+  "license": "MIT",
+  "keywords": [
+    "legacy-modernization",
+    "reverse-engineering",
+    "ux-reimagination",
+    "outcome-parity",
+    "thin-slices",
+    "agent-skills"
+  ],
+  "skills": "./.reforge/skills",
+  "interface": {
+    "displayName": "CodeSteer Reforge",
+    "shortDescription": "Modernizacao governada de legados (Dominio, UX e Paridade)",
+    "longDescription": "Framework hibrido deterministico + IA para descobrir regras de negocio e Shadow IT, consolidar telas legadas em workspaces ergonomicos com prototipo clicavel e exportar Thin Slices verificadas.",
+    "developerName": "LuisCarlosLopes",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/LuisCarlosLopes/codesteer-reforge",
+    "defaultPrompt": [
+      "Use reforge-init para inicializar o CodeSteer Reforge em modo read-only neste repositorio legado.",
+      "Use reforge-orchestrator para conduzir a modernizacao do modulo de pedidos com gates HITL e validacao deterministica.",
+      "Execute codesteer-reforge doctor para verificar a prontidao do ambiente e das IDEs."
+    ]
+  }
+}

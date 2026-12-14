@@ -63,18 +63,40 @@
             "properties": {
               "source": {
                 "type": "string",
-                "enum": ["code", "sql_static", "screenshot", "shadow_it", "interview"],
-                "description": "Fonte local de onde a regra foi extraida."
+                "enum": [
+                  "code",
+                  "sql_static",
+                  "screenshot",
+                  "shadow_it",
+                  "interview",
+                  "external_evidence"
+                ],
+                "description": "Fonte local ou evidencia externa autenticada importada (ex.: inspecao estatica de artefato compilado) de onde a regra foi extraida."
               },
               "location": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Caminho relativo com linha (ex.: arquivo:linha) ou identificador da entrevista/screenshot."
+                "description": "Caminho relativo com linha (ex.: arquivo:linha) ou identificador da entrevista/screenshot/evidencia."
               },
               "legacy_screens": {
                 "type": "array",
                 "items": { "type": "string" },
                 "description": "IDs das telas legadas (SCR-NNN) associadas a esta regra."
+              },
+              "evidence_authority": {
+                "type": "string",
+                "enum": ["observed", "derived", "inferred"],
+                "description": "Autoridade epistemica da evidencia de origem (observed/derived podem sustentar CONFIRMED; inferred nunca promove para CONFIRMED)."
+              },
+              "evidence_id": {
+                "type": "string",
+                "pattern": "^ev_[a-f0-9]{12,64}$",
+                "description": "Referencia a um registro autenticado em discovery/evidence-bundle.yaml (ev_<sha256>)."
+              },
+              "artifact_digest": {
+                "type": "string",
+                "pattern": "^sha256:[a-f0-9]{64}$",
+                "description": "Digest SHA-256 opcional do artefato inspecionado na origem."
               }
             }
           },
@@ -82,6 +104,47 @@
             "type": "array",
             "items": { "type": "string" },
             "description": "Expressao formal ou declarativa dos invariantes que nao podem ser violados."
+          },
+          "depends_on": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(BR|SH)-[0-9]{3,}$"
+            },
+            "uniqueItems": true,
+            "description": "IDs de regras ou itens de Shadow IT dos quais esta regra depende (auditados em fecho transitivo pelo ledger_check.py)."
+          },
+          "unknown_lifecycle": {
+            "type": "object",
+            "required": ["status", "revision"],
+            "additionalProperties": false,
+            "description": "Ciclo de vida versionado de incertezas residuais (open, resolved ou reopened) para impedir fechamento silencioso.",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": ["open", "resolved", "reopened"],
+                "description": "Estado atual da incerteza: open (aberta), resolved (resolvida) ou reopened (reaberta e bloqueante)."
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Numero de revisao monotono da incerteza."
+              },
+              "resolved_by": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Identificador do gate ou responsavel humano que resolveu a incerteza."
+              },
+              "resolution_evidence_id": {
+                "type": "string",
+                "pattern": "^ev_[a-f0-9]{12,64}$",
+                "description": "ID da evidencia autenticada que comprovou a resolucao da incerteza."
+              },
+              "notes": {
+                "type": "string",
+                "description": "Observacoes sobre a abertura, resolucao ou reabertura da incerteza."
+              }
+            }
           }
         }
       }

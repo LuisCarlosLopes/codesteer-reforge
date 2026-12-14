@@ -1,0 +1,23 @@
+version: 1
+decisions:
+  - rule_id: BR-001
+    verdict: PRESERVE
+    rationale: "Regra financeira critica de alcada deve permanecer identica."
+    approved_by: "human_gate_1"
+
+  - rule_id: BR-002
+    verdict: EVOLVE
+    rationale: "Manter bloqueio de 15 dias, mas exibir resumo de titulos vencidos diretamente no painel de risco sem abrir tela separada."
+    intended_divergence_id: DIV-001
+    approved_by: "human_gate_1"
+
+  - rule_id: BR-003
+    verdict: RETIRE
+    rationale: "Popups redundantes criados por limitacao antiga; substituidos por atalho explicito com resumo inline."
+    approved_by: "human_gate_1"
+
+  - rule_id: SH-001
+    verdict: ABSORB_SHADOW
+    rationale: "Absorver calculo de margem liquida nativamente no Read Model de aprovacao, eliminando planilha Excel externa."
+    intended_divergence_id: DIV-002
+    approved_by: "human_gate_1"

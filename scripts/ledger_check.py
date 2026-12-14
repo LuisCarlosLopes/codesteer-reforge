@@ -21,6 +21,7 @@ if __package__ in {None, ""}:
         sys.path.insert(0, str(_ROOT_DIR))
 
 from scripts._platform import configure_utf8_stdio, resolve_user_path
+from scripts.evidence import EVIDENCE_BUNDLE_REL_PATH, load_evidence_bundle
 
 VALID_PHASES: tuple[str, ...] = ("discovery", "reimagine", "verification", "all")
 DIVERGENCE_VERDICTS: frozenset[str] = frozenset({"EVOLVE", "AUTOMATE", "ABSORB_SHADOW"})
@@ -36,6 +37,7 @@ SCHEMA_FILES: dict[str, str] = {
     "ux_consolidation_map": "ux-consolidation-map.schema.json",
     "klm_budget": "klm-budget.schema.json",
     "parity_matrix": "parity-matrix.schema.json",
+    "evidence_bundle": "evidence-bundle.schema.json",
 }
 
 
@@ -265,13 +267,53 @@ def _extract_unique_decisions(
     return decisions_by_id
 
 
+def _collect_transitive_dependencies(
+    start_rule_id: str,
+    rules_by_id: dict[str, dict[str, Any]],
+) -> list[str]:
+    """Percorre o fecho transitivo de depends_on visitando cada nó no máximo uma vez (seguro contra ciclos)."""
+    visited: set[str] = set()
+    ordered: list[str] = []
+    stack: list[str] = list(
+        reversed(
+            [
+                dep
+                for dep in (rules_by_id.get(start_rule_id, {}).get("depends_on") or [])
+                if isinstance(dep, str)
+            ]
+        )
+    )
+    while stack:
+        current = stack.pop()
+        if current == start_rule_id or current in visited:
+            continue
+        visited.add(current)
+        ordered.append(current)
+        dep_rule = rules_by_id.get(current)
+        if dep_rule is not None:
+            for nxt in reversed(dep_rule.get("depends_on") or []):
+                if isinstance(nxt, str) and nxt not in visited and nxt != start_rule_id:
+                    stack.append(nxt)
+    return ordered
+
+
+def _rule_has_active_unknown(rule: dict[str, Any]) -> str | None:
+    """Retorna 'open' ou 'reopened' se a regra possuir unknown_lifecycle ativo; caso contrário None."""
+    ul = rule.get("unknown_lifecycle")
+    if isinstance(ul, dict):
+        status = ul.get("status")
+        if status in {"open", "reopened"}:
+            return str(status)
+    return None
+
+
 def check_reforge_dir(
     reforge_dir: Path,
     phase: str = "all",
     strict_gaps: bool = False,
     schemas_dir: Path | None = None,
 ) -> LedgerCheckReport:
-    """Valida artefatos de .reforge/ contra JSON Schemas e aplica as 5 invariantes de fechamento."""
+    """Valida artefatos de .reforge/ contra JSON Schemas e aplica invariantes de fechamento e autoridade."""
     if phase not in VALID_PHASES:
         raise ValueError(f"Fase inválida '{phase}'. Use uma de: {', '.join(VALID_PHASES)}")
 
@@ -293,6 +335,27 @@ def check_reforge_dir(
     )
     errors.extend(ledger_issues)
 
+    # 1b. Validação opcional de discovery/evidence-bundle.yaml (quando presente).
+    evidence_bundle_data, evidence_raw_issues = load_evidence_bundle(
+        resolved_reforge,
+        schemas_dir=resolved_schemas,
+    )
+    for raw_issue in evidence_raw_issues:
+        errors.append(
+            CheckIssue(
+                code=str(raw_issue.get("code") or "INVALID_EVIDENCE_DIGEST"),
+                severity="error",
+                file=str(raw_issue.get("file") or EVIDENCE_BUNDLE_REL_PATH.as_posix()),
+                path=raw_issue.get("path"),
+                message=str(raw_issue.get("message") or "Falha de integridade no pacote de evidências."),
+            )
+        )
+    evidence_by_id: dict[str, dict[str, Any]] = {}
+    if isinstance(evidence_bundle_data, dict):
+        for rec in evidence_bundle_data.get("records") or []:
+            if isinstance(rec, dict) and isinstance(rec.get("evidence_id"), str):
+                evidence_by_id[rec["evidence_id"]] = rec
+
     rules_by_id: dict[str, dict[str, Any]] = {}
     if ledger_data is not None:
         rules_by_id = _extract_unique_rules(ledger_data, errors)
@@ -302,8 +365,177 @@ def check_reforge_dir(
         for rule_id, rule in rules_by_id.items()
         if rule.get("confidence") == "GAP"
     )
+    active_unknown_ids: dict[str, str] = {}
+    rules_with_dependencies: int = 0
 
-    # Na fase discovery isolada, GAPs bloqueiam apenas se strict_gaps=True; senão geram aviso.
+    # 1c. Auditoria epistêmica: autoridade de evidência, ciclo de vida de unknowns e referências depends_on.
+    for rule_id, rule in sorted(rules_by_id.items()):
+        confidence = rule.get("confidence")
+        origin = rule.get("origin") if isinstance(rule.get("origin"), dict) else {}
+        origin_authority = origin.get("evidence_authority")
+        origin_ev_id = origin.get("evidence_id")
+        origin_digest = origin.get("artifact_digest")
+
+        # Anti-promoção silenciosa: regra CONFIRMED jamais pode se apoiar em autoridade 'inferred'.
+        if confidence == "CONFIRMED" and origin_authority == "inferred":
+            errors.append(
+                CheckIssue(
+                    code="INVALID_EVIDENCE_AUTHORITY",
+                    severity="error",
+                    file=ledger_rel,
+                    rule_id=rule_id,
+                    message=(
+                        f"Violação de autoridade epistêmica: regra {rule_id} marcada como "
+                        f"CONFIRMED não pode declarar origin.evidence_authority='inferred'."
+                    ),
+                )
+            )
+
+        # Validação de referência a evidence_id autenticado no bundle.
+        if isinstance(origin_ev_id, str):
+            if evidence_bundle_data is not None:
+                ev_record = evidence_by_id.get(origin_ev_id)
+                if ev_record is None:
+                    errors.append(
+                        CheckIssue(
+                            code="MISSING_EVIDENCE_REF",
+                            severity="error",
+                            file=ledger_rel,
+                            rule_id=rule_id,
+                            message=(
+                                f"Regra {rule_id} referencia evidence_id '{origin_ev_id}' "
+                                f"inexistente em {EVIDENCE_BUNDLE_REL_PATH.as_posix()}."
+                            ),
+                        )
+                    )
+                else:
+                    if confidence == "CONFIRMED" and ev_record.get("authority") == "inferred":
+                        errors.append(
+                            CheckIssue(
+                                code="INVALID_EVIDENCE_AUTHORITY",
+                                severity="error",
+                                file=ledger_rel,
+                                rule_id=rule_id,
+                                message=(
+                                    f"Violação de autoridade epistêmica: regra CONFIRMED {rule_id} "
+                                    f"aponta para evidência '{origin_ev_id}' com authority='inferred'."
+                                ),
+                            )
+                        )
+                    if (
+                        isinstance(origin_digest, str)
+                        and ev_record.get("artifact_digest") != origin_digest
+                    ):
+                        errors.append(
+                            CheckIssue(
+                                code="EVIDENCE_DIGEST_MISMATCH",
+                                severity="error",
+                                file=ledger_rel,
+                                rule_id=rule_id,
+                                message=(
+                                    f"Digest SHA-256 de {rule_id} diverge do registro autenticado "
+                                    f"'{origin_ev_id}' em {EVIDENCE_BUNDLE_REL_PATH.as_posix()}."
+                                ),
+                            )
+                        )
+            else:
+                issue = CheckIssue(
+                    code="MISSING_EVIDENCE_REF",
+                    severity="error" if check_reimagine else "warning",
+                    file=ledger_rel,
+                    rule_id=rule_id,
+                    message=(
+                        f"Regra {rule_id} referencia evidence_id '{origin_ev_id}', mas "
+                        f"{EVIDENCE_BUNDLE_REL_PATH.as_posix()} não foi encontrado."
+                    ),
+                )
+                if check_reimagine:
+                    errors.append(issue)
+                else:
+                    warnings.append(issue)
+
+        # Validação do ciclo de vida de unknowns (open, resolved, reopened).
+        ul = rule.get("unknown_lifecycle")
+        if isinstance(ul, dict):
+            ul_status = ul.get("status")
+            if ul_status in {"open", "reopened"}:
+                active_unknown_ids[rule_id] = str(ul_status)
+            elif ul_status == "resolved":
+                if confidence == "GAP":
+                    errors.append(
+                        CheckIssue(
+                            code="INCONSISTENT_UNKNOWN_STATE",
+                            severity="error",
+                            file=ledger_rel,
+                            rule_id=rule_id,
+                            message=(
+                                f"Regra {rule_id} declara unknown_lifecycle.status='resolved', "
+                                f"mas ainda permanece com confidence='GAP'."
+                            ),
+                        )
+                    )
+                res_ev_id = ul.get("resolution_evidence_id")
+                if isinstance(res_ev_id, str) and evidence_bundle_data is not None:
+                    res_rec = evidence_by_id.get(res_ev_id)
+                    if res_rec is None:
+                        errors.append(
+                            CheckIssue(
+                                code="MISSING_EVIDENCE_REF",
+                                severity="error",
+                                file=ledger_rel,
+                                rule_id=rule_id,
+                                message=(
+                                    f"resolution_evidence_id '{res_ev_id}' de {rule_id} não existe "
+                                    f"em {EVIDENCE_BUNDLE_REL_PATH.as_posix()}."
+                                ),
+                            )
+                        )
+                    elif res_rec.get("authority") == "inferred":
+                        errors.append(
+                            CheckIssue(
+                                code="INVALID_EVIDENCE_AUTHORITY",
+                                severity="error",
+                                file=ledger_rel,
+                                rule_id=rule_id,
+                                message=(
+                                    f"Resolução de unknown em {rule_id} não pode se apoiar em "
+                                    f"evidência '{res_ev_id}' com authority='inferred'."
+                                ),
+                            )
+                        )
+
+        # Validação estrutural de depends_on.
+        deps = rule.get("depends_on") or []
+        if deps:
+            rules_with_dependencies += 1
+            for dep_id in deps:
+                if not isinstance(dep_id, str):
+                    continue
+                if dep_id == rule_id:
+                    errors.append(
+                        CheckIssue(
+                            code="SELF_RULE_DEPENDENCY",
+                            severity="error",
+                            file=ledger_rel,
+                            rule_id=rule_id,
+                            message=f"Regra {rule_id} não pode declarar depends_on em si mesma.",
+                        )
+                    )
+                elif dep_id not in rules_by_id:
+                    errors.append(
+                        CheckIssue(
+                            code="ORPHAN_RULE_DEPENDENCY",
+                            severity="error",
+                            file=ledger_rel,
+                            rule_id=rule_id,
+                            message=(
+                                f"Regra {rule_id} depende de '{dep_id}', que não existe em "
+                                f"rule-ledger.yaml."
+                            ),
+                        )
+                    )
+
+    # Na fase discovery isolada, GAPs e unknowns abertos/reabertos bloqueiam se strict_gaps=True.
     if phase == "discovery" and gap_rule_ids:
         severity = "error" if strict_gaps else "warning"
         issue = CheckIssue(
@@ -314,6 +546,20 @@ def check_reforge_dir(
                 f"Regras com confiança GAP pendentes de resolução humana: "
                 f"{', '.join(gap_rule_ids)}"
             ),
+        )
+        if strict_gaps:
+            errors.append(issue)
+        else:
+            warnings.append(issue)
+
+    if phase == "discovery" and active_unknown_ids:
+        severity = "error" if strict_gaps else "warning"
+        formatted = ", ".join(f"{rid} ({st})" for rid, st in sorted(active_unknown_ids.items()))
+        issue = CheckIssue(
+            code="OPEN_UNKNOWN",
+            severity=severity,
+            file=ledger_rel,
+            message=f"Incertezas residuais ativas em unknown_lifecycle: {formatted}",
         )
         if strict_gaps:
             errors.append(issue)
@@ -407,6 +653,68 @@ def check_reforge_dir(
                             ),
                         )
                     )
+
+            # Invariante 2b: Incertezas residuais abertas ou reabertas bloqueiam regras ativas.
+            for rule_id, ul_status in sorted(active_unknown_ids.items()):
+                decision = decisions_by_id.get(rule_id)
+                verdict = decision.get("verdict") if decision else None
+                if verdict != "RETIRE":
+                    code = "REOPENED_UNKNOWN" if ul_status == "reopened" else "OPEN_UNKNOWN"
+                    errors.append(
+                        CheckIssue(
+                            code=code,
+                            severity="error",
+                            file=ledger_rel,
+                            rule_id=rule_id,
+                            message=(
+                                f"Invariante 2 violada: regra ativa {rule_id} possui "
+                                f"unknown_lifecycle.status='{ul_status}' pendente de resolução."
+                            ),
+                        )
+                    )
+
+            # Invariante 2c: Fecho transitivo de dependências (depends_on) entre regras.
+            for rule_id, decision in sorted(decisions_by_id.items()):
+                verdict = decision.get("verdict")
+                if verdict == "RETIRE" or rule_id not in rules_by_id:
+                    continue
+                transitive_deps = _collect_transitive_dependencies(rule_id, rules_by_id)
+                for dep_id in transitive_deps:
+                    dep_rule = rules_by_id.get(dep_id)
+                    if dep_rule is None:
+                        continue
+                    dep_decision = decisions_by_id.get(dep_id)
+                    dep_verdict = dep_decision.get("verdict") if dep_decision else None
+                    dep_ul_status = _rule_has_active_unknown(dep_rule)
+                    if dep_verdict != "RETIRE" and (
+                        dep_rule.get("confidence") == "GAP" or dep_ul_status is not None
+                    ):
+                        errors.append(
+                            CheckIssue(
+                                code="DEPENDENCY_UNRESOLVED_GAP",
+                                severity="error",
+                                file=ledger_rel,
+                                rule_id=rule_id,
+                                message=(
+                                    f"Fecho transitivo violado: regra ativa {rule_id} depende "
+                                    f"de {dep_id}, que possui lacuna GAP ou unknown ativo."
+                                ),
+                            )
+                        )
+                    elif dep_verdict == "RETIRE" and verdict == "PRESERVE":
+                        errors.append(
+                            CheckIssue(
+                                code="DEPENDENCY_RETIRED_CONFLICT",
+                                severity="error",
+                                file=decisions_rel,
+                                rule_id=rule_id,
+                                message=(
+                                    f"Fecho transitivo violado: regra PRESERVE {rule_id} depende "
+                                    f"de regra aposentada (RETIRE) {dep_id} sem divergência "
+                                    f"intencional (EVOLVE/DIV-NNN)."
+                                ),
+                            )
+                        )
 
             # Invariante 5 (parte 1): Vereditos divergentes devem declarar intended_divergence_id.
             for rule_id, decision in sorted(decisions_by_id.items()):
@@ -740,6 +1048,9 @@ def check_reforge_dir(
         "rules_total": len(rules_by_id),
         "decisions_total": len(decisions_by_id),
         "gap_rules": len(gap_rule_ids),
+        "active_unknowns_total": len(active_unknown_ids),
+        "evidence_records_total": len(evidence_by_id),
+        "rules_with_dependencies": rules_with_dependencies,
         "workspaces_total": len(ux_data.get("workspaces", [])) if isinstance(ux_data, dict) else 0,
         "parity_entries_total": len(parity_by_id),
         "divergences_referenced": sorted(referenced_divergences.keys()),

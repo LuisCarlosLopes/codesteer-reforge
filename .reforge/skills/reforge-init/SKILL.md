@@ -41,17 +41,13 @@ Todas as escritas ficam estritamente confinadas a `<repo>/.reforge/`:
 
 ## Protocolo Passo a Passo
 
-### Passo 1 — Verificar a Camada 0 (CodeSteer Atlas MCP)
+### Passo 1 — Verificar prontidão e a Camada 0 (CodeSteer Atlas MCP é opcional/sugerido)
 
-1. Invoque a ferramenta MCP `atlas_status` sobre o repositório alvo.
-2. Interprete o retorno:
-   - **Índice presente e atualizado:** registre que a Camada 0 Atlas está ativa em modo completo (`atlas_brief`, `atlas_graph`, `atlas_search`, `atlas_context`, `atlas_expand`).
-   - **Índice ausente ou desatualizado:** instrua o usuário a rodar no terminal local (Linux, Windows ou macOS):
-     ```bash
-     atlas-index --workspace .
-     ```
-     e revalide `atlas_status`.
-   - **Servidor MCP indisponível (Fallback Gracioso):** emita aviso explícito ao usuário informando que o **CodeSteer Atlas MCP** não respondeu, que o fluxo continuará em modo fallback usando `scripts/adapter_runner.py` e leitura cirúrgica estruturada (incluindo **CodeSteer File Reader MCP** para documentos), porém com **maior consumo de contexto** e necessidade de inspeção redobrada nas citações `caminho:linha`. Nunca pare silenciosamente nem finja que consultou o Atlas.
+1. *(Opcional, recomendado na primeira execução)* Rode `codesteer-reforge doctor --repo .` para diagnosticar ambiente Python, schemas, ativos canônicos, IDEs e ferramentas opcionais (o CodeSteer Atlas nunca bloqueia prontidão).
+2. Se o servidor MCP do **CodeSteer Atlas** estiver conectado, invoque `atlas_status` sobre o repositório alvo:
+   - **Índice presente e atualizado:** registre que o acelerador opcional Atlas está ativo (`atlas_brief`, `atlas_graph`, `atlas_search`, `atlas_context`, `atlas_expand`).
+   - **Índice ausente ou desatualizado:** informe ao usuário que o **CodeSteer Atlas não é mandatório**, mas que em bases médias/grandes sugere-se rodar `atlas-index --workspace .` para menor consumo de tokens e mapa de *blast radius*.
+   - **Sem servidor MCP do Atlas:** continue normalmente em **modo autônomo** usando `scripts/adapter_runner.py`, `codesteer-reforge inspect` (paginação sob orçamento de 32 KiB) e leitura cirúrgica local — jamais bloqueie o fluxo nem invente saídas de `atlas_status`.
 
 ### Passo 2 — Inicializar a estrutura física `.reforge/` (ou por módulo com `--module`)
 
@@ -80,7 +76,7 @@ codesteer-reforge adapt --repo . --module <slug-do-modulo> --write-inventory
 Avalie o resultado retornado:
 - Confirme qual `SourceAdapter` foi selecionado (`default_atlas` para stacks modernas como TS/JS, Python, Java, C#, Go e SQL; `vb6` ou `delphi` para sistemas desktop clássicos, normalizando encoding/DFM binário em `staging/`).
 - Verifique se `discovery/legacy-screens.yaml` foi inicializado com o inventário base de telas/rotas/componentes.
-- Se `unreadable_binaries` não estiver vazio (ex.: `.frx`, `.ocx`, `.rpt`, `.bpl`, `.dcu`), destaque `discovery/unreadable-binaries-gaps.yaml` imediatamente como itens 🔴 `GAP` para triagem no Gate 1 — nunca tente adivinhar seu comportamento.
+- Se `unreadable_binaries` não estiver vazio (ex.: `.frx`, `.ocx`, `.rpt`, `.bpl`, `.dcu`), destaque `discovery/unreadable-binaries-gaps.yaml` imediatamente como itens 🔴 `GAP` para triagem no Gate 1 — nunca tente adivinhar seu comportamento. *(Quando houver relatório de inspeção estática externa, importe a evidência autenticada via `codesteer-reforge evidence import <arquivo.json>`.)*
 
 ### Passo 4 — Conferir estado inicial e orientar o próximo passo
 
@@ -93,7 +89,7 @@ codesteer-reforge status --repo . --module <slug-do-modulo>
 ```
 
 Apresente ao usuário um resumo objetivo contendo:
-1. Status do **CodeSteer Atlas MCP** (ativo vs. fallback gracioso — reforçando que indexar o codebase com `atlas-index --workspace .` entrega muito mais precisão e menor consumo de tokens);
+1. Status do **CodeSteer Atlas MCP** (ativo vs. modo autônomo — deixando claro que Atlas é sugerido/opcional e não mandatório);
 2. Adaptador selecionado, escopo (raiz ou `--module <slug>`) e quantidade inicial de telas/módulos detectados;
 3. Mapa da árvore criada em `.reforge/` (ou `.reforge/modules/<slug>/`);
 4. Instrução exata para acionar a skill **`reforge-orchestrator`** e iniciar a **Fase 1 — Discovery As-Is** (começando pelo `cartographer`).

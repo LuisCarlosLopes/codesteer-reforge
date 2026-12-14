@@ -1,6 +1,6 @@
 # Suíte de Calibração Adversarial (`evals/`) — CodeSteer Reforge
 
-Esta suíte calibra os validadores determinísticos (`ledger_check.py`, `klm_calc.py`) e os dois Juízes Independentes *read-only* (`chesterton-sentinel` e `ux-ergonomics-judge`) contra **1 caso válido completo** e **3 cenários com defeitos plantados intencionalmente** (Marco `M3.4`).
+Esta suíte calibra os validadores determinísticos (`ledger_check.py`, `klm_calc.py`) e os dois Juízes Independentes *read-only* (`chesterton-sentinel` e `ux-ergonomics-judge`) contra **1 caso válido completo** e **4 cenários com defeitos plantados intencionalmente**.
 
 > **Critério de qualidade (P6 / `docs/oraculo-de-paridade.md`):** detectar e bloquear **100% dos defeitos plantados** sem gerar falsos bloqueios em casos válidos.
 
@@ -14,6 +14,7 @@ Esta suíte calibra os validadores determinísticos (`ledger_check.py`, `klm_cal
 | [`01-planted-missing-preserve-rule`](cases/01-planted-missing-preserve-rule/eval.yaml) | **`BLOCK`** | `ledger_check`, `chesterton-sentinel` | Regra crítica `PRESERVE` (`BR-001`, `ui_impact: true`) silenciosamente omitida de `ux-consolidation-map.yaml` na consolidação `6 → 1`. |
 | [`02-planted-illegal-transition-and-gap`](cases/02-planted-illegal-transition-and-gap/eval.yaml) | **`BLOCK`** | `ledger_check`, `chesterton-sentinel` | Combinação de 3 defeitos críticos: botão "Emitir Fatura / Aprovar" exposto com `state_guard: "none"`, item `BR-004` com `confidence: GAP` aberto e `BR-002` (`EVOLVE`) referenciando `DIV-001` ausente em `intended-divergence-log.md`. |
 | [`03-planted-klm-regression-and-shortcut-conflict`](cases/03-planted-klm-regression-and-shortcut-conflict/eval.yaml) | **`BLOCK`** | `klm_calc`, `ux-ergonomics-judge` | Redesenho em cards dependentes de mouse que dobra o tempo KLM (`29.78s → 61.90s`), aumenta `H`/`P`, remove modo `compact` e declara `browser_conflict_mitigation: "nenhuma"` em `F2` e `Ctrl+F`. |
+| [`04-planted-inferred-authority-and-reopened-unknown`](cases/04-planted-inferred-authority-and-reopened-unknown/eval.yaml) | **`BLOCK`** | `ledger_check`, `chesterton-sentinel` | Defeitos epistêmicos: promoção ilegal de `evidence_authority: inferred` para `CONFIRMED` (`BR-001`), `unknown_lifecycle` reaberto (`BR-002`) e dependência transitiva em `depends_on` (`SH-001 → BR-002`). |
 
 ---
 

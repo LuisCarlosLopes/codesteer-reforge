@@ -32,23 +32,27 @@ Extrair com precisão forense todas as regras de negócio, cálculos, travas de 
 
 ## Protocolo Passo a Passo
 
-### Passo 1 — Escavar módulo a módulo via CodeSteer Atlas MCP
+### Passo 1 — Escavar módulo a módulo (com CodeSteer Atlas opcional/sugerido ou modo autônomo)
 
 Siga a ordem priorizada definida em `.reforge/discovery/modules.md`. Para cada módulo:
 
-1. **`atlas_search`**: localize pontos de decisão de negócio — validações, cálculos fiscais/financeiros, verificações de papel/alçada, mudanças de status, handlers de UI (`OnClick`, `OnBlur`, `OnExit`, `onSubmit`, `useEffect` de validação) e objetos SQL estáticos (`CREATE PROCEDURE`, `CREATE TRIGGER`, `CHECK`, `CONSTRAINT`).
-2. **`atlas_context`**: monte um pacote compacto de símbolos relacionados (chamadores, chamados, tipos e constantes) sem ler arquivos inteiros desnecessários.
-3. **`atlas_expand`**: abra o corpo exato das funções, métodos, handlers ou procedures críticas para obter o intervalo real de linhas (`caminho:linha_inicio-linha_fim`) e provar cada regra com selo 🟢 `CONFIRMED`.
+- **Quando o CodeSteer Atlas MCP estiver disponível (sugerido em bases médias/grandes):**
+  1. **`atlas_search`**: localize pontos de decisão de negócio — validações, cálculos fiscais/financeiros, verificações de papel/alçada, mudanças de status, handlers de UI (`OnClick`, `OnBlur`, `OnExit`, `onSubmit`, `useEffect` de validação) e objetos SQL estáticos (`CREATE PROCEDURE`, `CREATE TRIGGER`, `CHECK`, `CONSTRAINT`).
+  2. **`atlas_context`**: monte um pacote compacto de símbolos relacionados (chamadores, chamados, tipos e constantes) sem ler arquivos inteiros desnecessários.
+  3. **`atlas_expand`**: abra o corpo exato das funções, métodos, handlers ou procedures críticas para obter o intervalo real de linhas (`caminho:linha_inicio-linha_fim`) e provar cada regra com selo 🟢 `CONFIRMED`.
+- **Em modo autônomo (sem Atlas — 100% suportado):**
+  1. Use busca estruturada nos arquivos do módulo e os inventários de `.reforge/discovery/legacy-screens.yaml` (ou `codesteer-reforge inspect . --view screens --limit 20` para respeitar o orçamento de 32 KiB).
+  2. Leia cirurgicamente apenas os trechos relevantes de cada arquivo para registrar `caminho:linha_inicio-linha_fim` reais.
 
-> **Higiene de contexto:** em módulos extensos, escave um módulo por vez, persista imediatamente as entradas no `.reforge/discovery/rule-ledger.yaml` e sugira ao usuário uma pausa limpa (retomando via `reforge-orchestrator`) caso o volume de símbolos comece a saturar a conversa.
+> **Higiene de contexto:** em módulos extensos, escave um módulo por vez, persista imediatamente as entradas no `.reforge/discovery/rule-ledger.yaml`, consulte o estado paginado com `codesteer-reforge inspect . --view rules --limit 20` e sugira ao usuário uma pausa limpa (retomando via `reforge-orchestrator`) caso o volume de símbolos comece a saturar a conversa.
 
-### Passo 2 — Caçar Antipadrões *Smart UI* e Travas Implícitas
+### Passo 2 — Caçar Antipadrões *Smart UI*, Travas Implícitas e Evidências Externas (Opcional)
 
 Dedique atenção especial a regras frequentemente esquecidas em modernizações:
 - Validações disparadas somente em eventos visuais (`OnExit`, `OnBlur`, `Button_Click`, desabilitação condicional de botão) — marque obrigatoriamente `ui_impact: true`.
 - Regras que só funcionavam porque a Tela B só abria depois de concluir a Tela A (proteção acidental por sequência modal) — documente no `state-machines.md` para que `ux-consolidator` crie `state_guard` explícita e `chesterton-sentinel` possa auditar depois.
 - Regras em triggers/procedures/constraints DDL estático — use `origin.source: sql_static`.
-- Pontos opacos (ex.: chamada a DLL binária, serviço externo sem especificação local, fórmula mágica com constante sem explicação) — registre explicitamente com `confidence: GAP` (🔴) ou `confidence: INFERRED` (🟡), nunca invente a semântica.
+- Pontos opacos (ex.: chamada a DLL binária, serviço externo sem especificação local, fórmula mágica com constante sem explicação) — registre explicitamente com `confidence: GAP` (🔴) ou `confidence: INFERRED` (🟡), nunca invente a semântica. Quando o usuário fornecer evidência estática estruturada de artefato compilado, importe-a com `codesteer-reforge evidence import <arquivo.json> --repo . --rule-id BR-NNN` e vincule `origin.source: external_evidence`, `origin.evidence_id` e `origin.evidence_authority`.
 
 ### Passo 3 — Escrever `.reforge/discovery/rule-ledger.yaml` (aderência estrita ao schema)
 
@@ -68,6 +72,7 @@ rules:
       source: code
       location: "src/orders/approval.ts:48-73"
       legacy_screens: ["SCR-005"]
+      evidence_authority: observed
     invariants:
       - "order.status == 'APPROVED' => (order.total <= customer.available_credit OR order.approved_by_role == 'MANAGER')"
 
@@ -81,6 +86,8 @@ rules:
       source: sql_static
       location: "db/procedures/sp_check_overdue.sql:12-39"
       legacy_screens: ["SCR-003", "SCR-005"]
+      evidence_authority: observed
+    depends_on: ["BR-001"]
     invariants:
       - "customer.max_overdue_days > 15 => order.requires_financial_override == true"
 ```
@@ -89,8 +96,12 @@ Regras obrigatórias de preenchimento:
 - `id`: sequencial `BR-001`, `BR-002`, ... (padrão `^(BR|SH)-[0-9]{3,}$`; `SH-*` é reservado para o `context-interviewer`).
 - `confidence`: exclusivamente `CONFIRMED`, `INFERRED` ou `GAP`.
 - `ui_impact`: `true` se a regra afeta exibição, validação, bloqueio de botão/ação ou feedback visual na interface; `false` se for puramente interna/batch sem reflexo direto em tela.
-- `origin.source`: `code` ou `sql_static` (nesta skill; `screenshot`, `shadow_it` e `interview` entram no `context-interviewer`).
+- `origin.source`: `code`, `sql_static` ou `external_evidence` (quando importada via `codesteer-reforge evidence import`; `screenshot`, `shadow_it` e `interview` entram no `context-interviewer`).
 - `origin.location`: sempre `caminho/relativo:linha` ou `caminho/relativo:inicio-fim` para itens 🟢 `CONFIRMED`.
+- `origin.evidence_authority` *(opcional, recomendado)*: `observed`, `derived` ou `inferred` — itens `CONFIRMED` jamais podem ter autoridade `inferred` (`ledger_check.py` bloqueia promoção silenciosa).
+- `origin.evidence_id` *(opcional)*: aponta para registro autenticado `ev_<sha256>` em `discovery/evidence-bundle.yaml`.
+- `depends_on` *(opcional)*: declara dependências entre regras para verificação de fecho transitivo pelo `ledger_check.py`.
+- `unknown_lifecycle` *(opcional)*: rastreia incertezas versionadas (`status: open|resolved|reopened`, `revision >= 1`).
 - `invariants`: sempre que houver trava lógica/matemática ou de transição de estado, escreva o invariante de forma verificável.
 
 ### Passo 4 — Escrever `.reforge/discovery/state-machines.md`

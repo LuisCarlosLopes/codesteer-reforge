@@ -4,14 +4,14 @@ Registro das decisões estruturantes que governam o desenho e a implementação 
 
 ---
 
-## ADR-001 — CodeSteer Atlas como Camada 0 Determinística via MCP
-- **Status:** Aceito
-- **Contexto:** Pipelines de engenharia reversa baseados apenas em leitura textual por LLM sofrem com estouro de janela de contexto, alto custo de tokens, perda de contexto entre arquivos (*lost in the middle*) e cegueira de dependências (*blast radius*).
-- **Decisão:** Adotar o **CodeSteer Atlas** (via MCP: `atlas_brief`, `atlas_graph`, `atlas_search`, `atlas_context`, `atlas_expand`) como camada determinística padrão de descoberta estrutural, complementado por scripts Python locais (`trace.py`, `ledger_check.py`, `klm_calc.py`).
+## ADR-001 — CodeSteer Atlas como Acelerador Opcional/Sugerido de Camada 0 via MCP
+- **Status:** Aceito (Revisado)
+- **Contexto:** Pipelines de engenharia reversa baseados apenas em leitura textual massiva por LLM sofrem com estouro de janela de contexto, alto custo de tokens, perda de contexto entre arquivos (*lost in the middle*) e cegueira de dependências (*blast radius*). Ao mesmo tempo, exigir um indexador externo como pré-requisito obrigatório criaria atrito desnecessário em projetos pequenos ou ambientes sem MCP configurado.
+- **Decisão:** Adotar o **CodeSteer Atlas** (via MCP: `atlas_brief`, `atlas_graph`, `atlas_search`, `atlas_context`, `atlas_expand`) como camada determinística **sugerida e opcional (nunca mandatória)** para descoberta estrutural, sempre complementada pelos scripts Python locais autônomos (`trace.py`, `ledger_check.py`, `klm_calc.py`, `adapter_runner.py`, `evidence.py`).
 - **Alternativas descartadas:**
-  - Construir um indexador AST/grafo próprio dentro do Reforge (duplicaria trabalho já resolvido pelo Atlas).
-  - Varrer o repositório por busca textual pura via LLM (caro e impreciso).
-- **Consequências:** Redução drástica de tokens na Fase 1, rastreabilidade real `caminho:linha` (selo 🟢) e suporte imediato às linguagens já indexadas pelo Atlas. Mantém modo fallback gracioso caso o MCP esteja offline.
+  - Tornar o CodeSteer Atlas um pré-requisito bloqueante para usar o Reforge;
+  - Construir um indexador AST/grafo completo dentro do Reforge (duplicaria trabalho já resolvido pelo Atlas).
+- **Consequências:** O Reforge funciona integralmente em modo autônomo sem Atlas (usando `SourceAdapter`, `codesteer-reforge inspect` paginado por orçamento de entrega e leitura cirúrgica), mas entrega maior velocidade, precisão `caminho:linha` e economia de tokens em bases médias/grandes quando o Atlas está presente.
 
 ---
 
@@ -34,7 +34,7 @@ Registro das decisões estruturantes que governam o desenho e a implementação 
 - **Alternativas descartadas:**
   - Vincular o export exclusivamente a um único harness ou diretório proprietário;
   - Construir um agente implementador próprio dentro do Reforge.
-- **Consequências:** Cada camada mantém foco único e livre de *lock-in*: Atlas indexa (opcional/recomendado), Reforge reimagina e prova paridade, e **qualquer harness, IDE ou equipe** pode implementar cada *Thin Slice* até o PR e fechar o Gate 3 por evidências objetivas de *Outcome Parity*.
+- **Consequências:** Cada camada mantém foco único e livre de *lock-in*: Atlas indexa (opcional/sugerido), Reforge reimagina e prova paridade, e **qualquer harness, IDE ou equipe** pode implementar cada *Thin Slice* até o PR e fechar o Gate 3 por evidências objetivas de *Outcome Parity*.
 
 ---
 
@@ -76,3 +76,19 @@ Registro das decisões estruturantes que governam o desenho e a implementação 
 - **Contexto:** Manter coerência operacional com o restante do ecossistema CodeSteer em **Linux**, **Windows** e **macOS** e em múltiplas IDEs (Cursor, Claude Code, Antigravity, Copilot, Kiro e Codex).
 - **Decisão:** Desenvolver o Reforge em Python 3.11+ puro com `uv` + `Typer` + `PyYAML` + `jsonschema` + `pytest`, mantendo skills/agentes canônicos em `.reforge/` e distribuindo pela CLI (`codesteer-reforge install`) via symlinks (com fallback automático para cópia gerenciada rastreada por SHA-256 quando o Windows não conceder privilégio de symlink) e arquivos TOML gerenciados no Codex.
 - **Consequências:** Instalação uniforme e determinística em Linux, Windows e macOS, zero dependência de shell POSIX nos scripts, zero divergência de conteúdo entre IDEs e validação local sem custos extras de runtime.
+
+---
+
+## ADR-008 — Evidências Autenticadas, Autoridade Epistêmica, Orçamento de Entrega, `doctor` e Plugins de Marketplace
+- **Status:** Aceito
+- **Contexto:** Para elevar o rigor determinístico e a ergonomia operacional do Reforge mantendo plena aderência à Constituição (`P1–P8`), identificou-se a necessidade de cinco aprimoramentos integrados:
+  1. Evidências autenticadas por hash/digest com distinção estrita de autoridade (`observed` vs. `derived` vs. `inferred`) para impedir promoção silenciosa de hipóteses em fatos confirmados;
+  2. Ciclo de vida versionado de incertezas residuais (`unknown_lifecycle`: `open` / `resolved` / `reopened`) e fecho transitivo de dependências (`depends_on`) entre regras;
+  3. Orçamento de entrega inline (*Delivery Budget* de 32 KiB) com paginação (`codesteer-reforge inspect`) para manter a janela de contexto controlada mesmo operando de forma autônoma sem CodeSteer Atlas;
+  4. Diagnóstico estruturado de prontidão (`codesteer-reforge doctor --json`) separando requisitos obrigatórios de ferramentas opcionais/sugeridas;
+  5. Empacotamento nativo de plugins de marketplace (`.claude-plugin/`, `.codex-plugin/`, `.cursor-plugin/`) apontando para os ativos canônicos em `.reforge/`.
+- **Decisão:** Incorporar essas cinco capacidades de forma 100% retrocompatível em `scripts/evidence.py`, `schemas/evidence-bundle.schema.json`, `schemas/rule-ledger.schema.json`, `scripts/ledger_check.py`, `codesteer_reforge/doctor.py` e na CLI (`doctor`, `inspect`, `evidence import`, `evidence verify`). Manter o **CodeSteer Atlas** estritamente como **ferramenta complementar opcional/sugerida**, preservando o núcleo focado em domínio, UX e paridade.
+- **Alternativas descartadas:**
+  - Embutir bridges de decompilers, captura de rede ou instrumentação runtime dentro do Reforge (violaria `P2`/`P3` e diluiria o foco de domínio/UX);
+  - Tornar campos de evidência obrigatórios em `rule-ledger.yaml` (quebraria retrocompatibilidade com dossiês v1).
+- **Consequências:** Blindagem epistêmica verificável deterministicamente (calibrada em `evals/cases/04-planted-inferred-authority-and-reopened-unknown/`), controle rigoroso de contexto para agentes, diagnóstico de ambiente com remediação exata e suporte agnóstico para importar evidências locais ou JSONs estruturados externos sem nunca modificar o código legado.

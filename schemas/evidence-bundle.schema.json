@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://codesteer.dev/schemas/reforge/evidence-bundle.schema.json",
+  "title": "EvidenceBundle",
+  "description": "Pacote autenticado de evidencias locais e externas (ex.: codigo, DDL estatico ou relatorio estruturado de inspecao estatica) utilizadas para fundamentar regras do rule-ledger.yaml.",
+  "type": "object",
+  "required": ["version", "project", "records"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Versao do schema do pacote de evidencias."
+    },
+    "project": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Identificador do projeto legado analisado."
+    },
+    "records": {
+      "type": "array",
+      "description": "Registros canonicos de evidencia autenticados por evidence_id e digest SHA-256.",
+      "items": {
+        "type": "object",
+        "required": [
+          "evidence_id",
+          "source_kind",
+          "authority",
+          "provider",
+          "location",
+          "artifact_digest",
+          "summary",
+          "recorded_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "evidence_id": {
+            "type": "string",
+            "pattern": "^ev_[a-f0-9]{12,64}$",
+            "description": "Identificador deterministico autenticado da evidencia (ev_<sha256>)."
+          },
+          "source_kind": {
+            "type": "string",
+            "enum": [
+              "code",
+              "sql_static",
+              "screenshot",
+              "shadow_it",
+              "interview",
+              "external_evidence"
+            ],
+            "description": "Tipo de fonte da evidencia capturada."
+          },
+          "authority": {
+            "type": "string",
+            "enum": ["observed", "derived", "inferred"],
+            "description": "Autoridade epistemica da evidencia: observed (fato direto), derived (derivado deterministico) ou inferred (hipotese)."
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Provedor que produziu a evidencia (ex.: local, codesteer_atlas, external_inspector, static_inspector)."
+          },
+          "location": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Caminho relativo com linha, simbolo ou referencia tecnica da evidencia."
+          },
+          "artifact_digest": {
+            "type": "string",
+            "pattern": "^sha256:[a-f0-9]{64}$",
+            "description": "Hash SHA-256 canonico do arquivo ou payload inspecionado."
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 3,
+            "description": "Resumo objetivo dos fatos constatados pela evidencia."
+          },
+          "recorded_at": {
+            "type": "string",
+            "minLength": 10,
+            "description": "Timestamp UTC em formato ISO-8601 do registro da evidencia."
+          },
+          "upstream_evidence_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Identificador original da evidencia quando importada de ferramenta externa de analise."
+          },
+          "rule_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(BR|SH)-[0-9]{3,}$"
+            },
+            "uniqueItems": true,
+            "description": "Regras ou itens de Shadow IT sustentados por esta evidencia."
+          },
+          "limitations": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Limitacoes explicitas ou escopo nao coberto pela observacao."
+          },
+          "metadata": {
+            "type": "object",
+            "description": "Metadados estruturados complementares preservados do provedor."
+          }
+        }
+      }
+    }
+  }
+}

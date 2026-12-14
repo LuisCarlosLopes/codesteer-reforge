@@ -115,15 +115,18 @@ flowchart TB
 
 ### 4.6 Scripts Determinísticos Python (`scripts/`)
 1. **`trace.py`**: gerencia `.reforge/state.json`, grava eventos estruturados em `.reforge/trace.jsonl` com timestamps reais do sistema e valida pré-condições físicas antes de avançar de fase.
-2. **`ledger_check.py`**: valida todos os YAML/JSON contra `schemas/*.schema.json` e prova matematicamente que **100% das regras extraídas estão fechadas** (sem órfãs, sem `PRESERVE` sem destino UX/teste, sem `RETIRE` sem motivo).
+2. **`ledger_check.py`**: valida todos os YAML/JSON contra `schemas/*.schema.json`, prova matematicamente o fechamento 100% das 5 invariantes e audita autoridade epistêmica (`observed`/`derived`/`inferred`), `unknown_lifecycle` e fecho transitivo de `depends_on`.
 3. **`klm_calc.py`**: calcula o orçamento KLM-GOMS ($K, P, H, M$) comparando o fluxo legado vs. workspace consolidado a partir de `klm-budget.yaml`.
 4. **`adapter_runner.py`**: detecta a stack do projeto e executa o `SourceAdapter` adequado em modo estritamente *read-only* sobre o legado.
+5. **`evidence.py`**: autentica evidências locais e externas em `discovery/evidence-bundle.yaml` por SHA-256 + `evidence_id`, e projeta visões paginadas sob orçamento de entrega (*Delivery Budget* de 32 KiB) via `codesteer-reforge inspect`.
 
 ---
 
-## 5. Integração com o CodeSteer Atlas MCP
+## 5. Integração Opcional com CodeSteer Atlas MCP (Sugerido)
 
-| Ferramenta Atlas | Fase de Uso | Objetivo no Reforge |
+> **Importante:** o **CodeSteer Atlas não é mandatório** — ele é **sugerido/opcional** para acelerar a análise e reduzir consumo de tokens em bases médias e grandes. O Reforge opera integralmente em modo autônomo usando `SourceAdapter`, `codesteer-reforge inspect` (paginação por orçamento de 32 KiB) e leitura cirúrgica local.
+
+| Ferramenta Atlas (Opcional/Sugerida) | Fase de Uso | Objetivo no Reforge |
 | --- | --- | --- |
 | `atlas_status` | `init` | Verifica se `.code-index/` existe e está atualizado antes da análise |
 | `atlas_brief` | `cartographer` | Mapeia linguagens, camadas e pontos de entrada em uma chamada |
@@ -132,7 +135,9 @@ flowchart TB
 | `atlas_context` | `rule-excavator`, `parity-architect` | Monta pacotes compactos de símbolos relacionados (sem ler arquivos inteiros) |
 | `atlas_expand` | `rule-excavator` | Abre o corpo exato de funções/métodos críticos com número de linha (selo 🟢) |
 
-> **Modo fallback gracioso:** se o servidor MCP do Atlas não estiver disponível em determinado ambiente, o `DefaultAtlasAdapter` instrui o agente a trabalhar com busca estruturada por arquivos + `adapter_runner.py`, mantendo os mesmos schemas de saída — porém com aviso explícito de maior consumo de contexto.
+> **Operação autônoma sem Atlas:** quando o servidor MCP do Atlas não está configurado, o `DefaultAtlasAdapter`, os scripts determinísticos e `codesteer-reforge inspect` mantêm exatamente os mesmos schemas, garantias e fechamento matemático — sem bloquear `doctor`, `init` ou qualquer fase do pipeline.
+
+> **Evidência estática externa para GAPs binários:** quando o sistema legado contém artefatos binários/compilados sem código-fonte sinalizados em `unreadable-binaries-gaps.yaml`, o operador pode triá-los no Gate 1 ou importar relatórios estruturados de inspeção estática via `codesteer-reforge evidence import <arquivo.json>` para sustentar a resolução do `GAP` com evidência autenticada por SHA-256.
 
 ---
 
