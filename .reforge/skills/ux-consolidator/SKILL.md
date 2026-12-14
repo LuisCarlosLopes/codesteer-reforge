@@ -42,12 +42,18 @@ Para cada *Read Model* de decisão em `decision-flows.md`:
    - **Camada primária (sempre visível):** dados críticos para a decisão imediata e indicadores de risco/margem (incluindo colunas absorvidas de *Shadow IT*);
    - **Revelação progressiva (*Progressive Disclosure*):** campos secundários, logs de auditoria e históricos colocados em *Slide-Over Drawers* ou seções recolhíveis.
 
-### Passo 2 — Escolher Padrões Estruturais de Consolidação
+### Passo 2 — Escolher Padrões Estruturais e Modo de Superfície (`surface_mode`)
 
-Para cada workspace `WS-NNN`, selecione o padrão estrutural compatível com **Postura Soberana**:
-- `master-detail-with-risk-drawer` (lista densa + painel operacional completo + drawer de detalhes/risco);
-- `inline-grid-workspace` (grade editável inline com ações em lote, eliminando modais de edição por linha);
-- `split-view-object-hub` (navegação contextual entre objetos relacionados sem perder o registro ativo).
+Para cada workspace `WS-NNN`:
+1. Classifique o **`surface_mode`** adequado ao uso real (padrão: **`operate`**):
+   - `operate` *(padrão)*: ferramenta operacional/backoffice usada repetidamente → **Postura Soberana** obrigatória (alta densidade `compact` + `comfortable`, *keyboard-first*).
+   - `read`: consulta/documentação/relatórios extensos → hierarquia de leitura e escaneabilidade.
+   - `persuade`: portal externo/landing/conversão → clareza de proposta e ação guiada.
+   - `experience`: vitrine/catálogo visual/experiência imersiva.
+2. Selecione o padrão estrutural compatível:
+   - `master-detail-with-risk-drawer` (lista densa + painel operacional completo + drawer de detalhes/risco);
+   - `inline-grid-workspace` (grade editável inline com ações em lote, eliminando modais de edição por linha);
+   - `split-view-object-hub` (navegação contextual entre objetos relacionados sem perder o registro ativo).
 
 ### Passo 3 — Fechar 100% da Alocação de Regras e Definir `state_guard`
 
@@ -72,6 +78,8 @@ workspaces:
     replaces_legacy_screens: ["SCR-001", "SCR-002", "SCR-003", "SCR-004", "SCR-005", "SCR-006"]
     absorbs_shadow_it: ["SH-001"]
     layout_pattern: "master-detail-with-risk-drawer"
+    surface_mode: "operate"
+    design_system_ref: "reimagine/DESIGN.md"
     density_modes: ["compact", "comfortable"]
     keyboard_shortcuts:
       - key: "F2"
@@ -92,7 +100,7 @@ workspaces:
         state_guard: "Calculo read-only em tempo real a partir dos custos da linha"
 ```
 
-*(Observação: os `keyboard_shortcuts` definidos aqui formam o contrato inicial que o `interaction-designer` detalhará com cobertura completa de atalhos, Roving Tabindex e Command Palette.)*
+*(Observação: os `keyboard_shortcuts` e o `surface_mode` definidos aqui formam o contrato inicial que o `interaction-designer` detalhará em `reimagine/DESIGN.md`, `workspaces/*.md` e no protótipo clicável.)*
 
 ### Passo 5 — Escrever `.reforge/reimagine/information-architecture.md`
 

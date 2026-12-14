@@ -64,6 +64,16 @@
             "minLength": 2,
             "description": "Padrao estrutural da UI (ex.: master-detail-with-risk-drawer, inline-grid-workspace)."
           },
+          "surface_mode": {
+            "type": "string",
+            "enum": ["operate", "read", "persuade", "experience"],
+            "description": "Modo de superficie do workspace (padrao logico: operate sob Postura Soberana; read/persuade/experience para fluxos nao-operacionais)."
+          },
+          "design_system_ref": {
+            "type": "string",
+            "minLength": 3,
+            "description": "Caminho relativo dentro de .reforge/ para o contrato de sistema visual (ex.: reimagine/DESIGN.md)."
+          },
           "density_modes": {
             "type": "array",
             "minItems": 1,

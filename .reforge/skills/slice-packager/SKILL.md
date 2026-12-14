@@ -48,6 +48,7 @@ Para cada *Thin Slice* definida em `.reforge/reimagine/thin-slices.yaml`, crie o
 | `target-data-model.md` | Entidades, colunas, constraints, índices e Read Models necessários para a fatia. | Integrado em `architecture.md` |
 | `contracts/openapi.yaml` | Contrato OpenAPI 3.1 completo dos endpoints da fatia (incluindo payloads de Read Model, comandos, códigos HTTP `403`/`409`/`422` para violação de `state_guard` e schemas tipados). | Copiado em `contracts/` e integrado em `spec.md` |
 | `workspace-spec.md` | Especificação de UX consolidada da fatia: layout OOUX, modos de densidade, mapa de atalhos com mitigação de conflito de browser, Roving Tabindex, orçamento KLM-GOMS e referência ao protótipo `.reforge/prototype/index.html`. | `reforge-handoff/slices/<NNN>-<slug>/workspace-spec.md` (+ `prototype/index.html`) |
+| `DESIGN.md` *(quando gerado na Fase 2)* | Contrato visual da fatia (tokens semânticos CSS, tipografia com `tabular-nums`, contraste WCAG AA, estados `empty`/`loading`/`error`/`dirty` e regras anti-slop), vindo de `slices/<slug>/DESIGN.md` ou `.reforge/reimagine/DESIGN.md`. | `reforge-handoff/slices/<NNN>-<slug>/DESIGN.md` |
 | `acceptance.feature` | Cenários Gherkin da fatia (`@outcome-parity`, `@invariant`, `@intended-divergence`, `@keyboard-ergonomics`) filtrados de `.reforge/verification/parity-tests/`. | Copiado em `acceptance.feature` e integrado em `spec.md` |
 | `characterization-cases.yaml` | Tabela estruturada de casos de caracterização de domínio (`input`, `initial_state`, `expected_outcome`, `expected_events`, `expected_error`) com casos de fronteira para testes unitários/property-based. | Copiado em `characterization-cases.yaml` e integrado em `spec.md` |
 | `adrs/DIV-*.md` | Um ADR individual por divergência intencional (`DIV-NNN`) aplicável à fatia, contendo origem legada, antes vs. depois, justificativa e aprovação humana. | `reforge-handoff/adrs/ADR-reforge-DIV-*.md` |
@@ -76,7 +77,7 @@ Confirme com o usuário a lista de arquivos exportados e entregue as instruçõe
 
 1. Criar uma branch ou worktree isolado no projeto alvo para a fatia (`<NNN>-<slug>`).
 2. *(Opcional, recomendado se o projeto alvo usar CodeSteer Atlas)* Indexar o repositório/worktree com `atlas-index --workspace .`.
-3. Apontar o agente, harness ou equipe de implementação para o guia autossuficiente `HANDOFF.md` e o manifesto `manifest.yaml` da fatia exportada (junto com `constitution.md`, `prd.md`, `spec.md`, `architecture.md`, `workspace-spec.md`, `prototype/index.html` e `adrs/`).
+3. Apontar o agente, harness ou equipe de implementação para o guia autossuficiente `HANDOFF.md` e o manifesto `manifest.yaml` da fatia exportada (junto com `constitution.md`, `prd.md`, `spec.md`, `architecture.md`, `workspace-spec.md`, `DESIGN.md`, `prototype/index.html` e `adrs/`).
 
 ---
 

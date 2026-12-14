@@ -73,6 +73,7 @@ flowchart LR
 | `slices/<slug>/contracts/` + `acceptance.feature` + `characterization-cases.yaml` | `reforge-handoff/slices/<slug>/spec.md` (+ cópias literais) | `.memory-bank/specs/<slug>/spec.md` (+ cópias literais) | Contratos OpenAPI/JSON e oráculo de *Outcome Parity* para implementação e testes |
 | `slices/<slug>/architecture-delta.md` + `target-data-model.md` | `reforge-handoff/slices/<slug>/architecture.md` | `.memory-bank/specs/<slug>/architecture.md` | Arquitetura da fatia, enforcement de `state_guard` no domínio e modelo de dados |
 | `slices/<slug>/workspace-spec.md` + `prototype/` | `reforge-handoff/slices/<slug>/workspace-spec.md` (+ `prototype/index.html`) | `.memory-bank/specs/<slug>/workspace-spec.md` (+ `prototype/index.html`) | Referência de UX consolidada, densidade, atalhos de teclado e protótipo clicável validado |
+| `reimagine/DESIGN.md` *(ou `slices/<slug>/DESIGN.md`)* | `reforge-handoff/slices/<slug>/DESIGN.md` | `.memory-bank/specs/<slug>/DESIGN.md` | Contrato de sistema visual (tokens, tipografia, WCAG AA, estados e anti-slop), consumível nativamente por qualquer harness ou Impeccable na nova stack |
 | `slices/<slug>/manifest.yaml` | `reforge-handoff/slices/<slug>/manifest.yaml` | `.memory-bank/specs/<slug>/manifest.yaml` | Metadados estruturados neutros (`slug`, `delivery_scope`, `status`, `reforge_gates`, `judges`, `artifacts`) |
 
 ---

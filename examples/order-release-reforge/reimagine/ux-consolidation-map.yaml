@@ -6,6 +6,8 @@ workspaces:
     replaces_legacy_screens: ["SCR-001", "SCR-002", "SCR-003", "SCR-004", "SCR-005", "SCR-006"]
     absorbs_shadow_it: ["SH-001"]
     layout_pattern: "master-detail-with-risk-drawer"
+    surface_mode: "operate"
+    design_system_ref: "reimagine/DESIGN.md"
     density_modes: ["compact", "comfortable"]
     keyboard_shortcuts:
       - key: "F2"

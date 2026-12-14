@@ -32,6 +32,7 @@ from codesteer_reforge.paths import (
     resolve_reforge_dir,
 )
 from scripts.evidence import verify_evidence_bundle
+from scripts.impeccable_bridge import detect_impeccable_installation
 from scripts.ledger_check import SCHEMA_FILES
 from scripts.trace import load_state
 
@@ -425,6 +426,39 @@ def _check_optional_tools(repo: Path | None = None) -> list[DoctorCheck]:
                     "O CodeSteer Atlas não é mandatório. Para bases médias/grandes, sugerimos instalá-lo "
                     "para consultas AST/SQL/grafo com menor consumo de tokens."
                 ),
+            )
+        )
+
+    # 2. pbakaus/impeccable — explicitamente OPCIONAL/SUGERIDO (ADR-009), nunca bloqueia healthy.
+    impeccable_info = detect_impeccable_installation(allow_npx=False)
+    if impeccable_info.available:
+        checks.append(
+            DoctorCheck(
+                check_id="optional_impeccable",
+                category="optional_tool",
+                required=False,
+                status="ok",
+                summary=f"Impeccable (sugerido/opcional): ativo ({impeccable_info.mode})",
+                detail=(
+                    f"{impeccable_info.detail}. Use `codesteer-reforge prototype-check --with-impeccable` "
+                    "para somar a detecção visual anti-slop sobre .reforge/prototype/index.html."
+                ),
+            )
+        )
+    else:
+        checks.append(
+            DoctorCheck(
+                check_id="optional_impeccable",
+                category="optional_tool",
+                required=False,
+                status="not_configured",
+                summary="Impeccable (sugerido/opcional): não configurado — operação normal com prototype_check.py nativo",
+                detail=(
+                    "O pbakaus/impeccable não é obrigatório. Quando instalado, adiciona 63 regras "
+                    "determinísticas anti-slop e refinamento visual sobre .reforge/prototype/index.html "
+                    "e sobre o código da nova stack após o handoff."
+                ),
+                remediation="npx impeccable install",
             )
         )
 

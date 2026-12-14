@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <title>Protótipo Defeituoso — Caso 05</title>
+  <!-- DEF-005A: dependência externa via CDN -->
+  <link rel="stylesheet" href="https://cdn.example.invalid/inter.css" />
+  <style>
+    :root {
+      /* DEF-005B: contraste WCAG 2.1 AA abaixo de 4.5:1 */
+      --bg-surface: #ffffff;
+      --bg-app: #f9fafb;
+      --text-primary: #9ca3af;
+      --text-secondary: #cbd5e1;
+      --danger-bg: #fee2e2;
+      --danger-text: #f87171;
+    }
+    body {
+      font-family: Inter, sans-serif;
+      background: var(--bg-app);
+      color: var(--text-primary);
+      padding: 40px;
+    }
+    .card {
+      background: var(--bg-surface);
+      border-radius: 20px;
+      padding: 32px;
+      margin-bottom: 24px;
+    }
+    button:focus {
+      outline: none;
+    }
+  </style>
+</head>
+<body data-density="comfortable">
+  <main>
+    <div class="card">
+      <h1>Pedidos</h1>
+      <p>Visualização em cards sem densidade compact, sem navegação por teclado e sem cálculo de margem absorvido.</p>
+      <button onclick="approve()">Aprovar Pedido (BR-001 / BR-002)</button>
+    </div>
+  </main>
+  <script>
+    // DEF-005C: sem preventDefault() para F2/Ctrl+F, sem Roving Tabindex e sem beforeunload.
+    // DEF-005D: SH-001 omitido do protótipo.
+    function approve() {
+      console.log("approve clicked");
+    }
+  </script>
+</body>
+</html>

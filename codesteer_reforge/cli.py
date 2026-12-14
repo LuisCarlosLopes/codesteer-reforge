@@ -51,6 +51,7 @@ from scripts.evidence import (
 )
 from scripts.klm_calc import evaluate_klm_budget, format_klm_markdown
 from scripts.ledger_check import VALID_PHASES, check_reforge_dir
+from scripts.prototype_check import check_prototype
 from scripts.trace import (
     GATES,
     PHASES,
@@ -83,6 +84,7 @@ STATUS_TRACKED_ARTIFACTS: tuple[str, ...] = (
     "reimagine/rule-decisions.yaml",
     "reimagine/ux-consolidation-map.yaml",
     "reimagine/klm-budget.yaml",
+    "reimagine/DESIGN.md",
     "reimagine/intended-divergence-log.md",
     "prototype/index.html",
     "verification/chesterton-judgement.md",
@@ -1802,6 +1804,92 @@ def evidence_verify_cmd(
     for issue in report["issues"]:
         err_console.print(f"  - [{issue.get('code')}] {issue.get('message')}")
     raise typer.Exit(code=1)
+
+
+@app.command("prototype-check")
+def prototype_check_cmd(
+    target: Annotated[
+        Path,
+        typer.Argument(
+            help="Diretório do projeto, pasta .reforge ou caminho direto para prototype/index.html.",
+        ),
+    ] = Path("."),
+    module: Annotated[
+        str | None,
+        typer.Option(
+            "--module",
+            "-m",
+            help="Slug do módulo em projetos grandes (.reforge/modules/<slug>/).",
+        ),
+    ] = None,
+    strict: Annotated[
+        bool,
+        typer.Option(
+            "--strict",
+            help="Promove alertas (warnings) de higiene visual para erros bloqueantes.",
+        ),
+    ] = False,
+    with_impeccable: Annotated[
+        bool,
+        typer.Option(
+            "--with-impeccable",
+            help="Adiciona auditoria read-only do pbakaus/impeccable quando instalado (opcional).",
+        ),
+    ] = False,
+    allow_npx: Annotated[
+        bool,
+        typer.Option(
+            "--allow-npx",
+            help="Permite fallback via `npx --no-install impeccable` quando --with-impeccable estiver ativo.",
+        ),
+    ] = False,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emite o resultado determinístico em JSON."),
+    ] = False,
+) -> None:
+    """Audita deterministicamente o protótipo clicável (.reforge/prototype/index.html)."""
+    resolved_target = target.expanduser().resolve()
+    check_input = (
+        resolved_target
+        if resolved_target.is_file()
+        else _resolve_cli_reforge_dir(target, module)
+    )
+    report = check_prototype(
+        check_input,
+        strict=strict,
+        with_impeccable=with_impeccable,
+        allow_npx=allow_npx,
+    )
+
+    if as_json:
+        _emit_json(report.to_dict())
+        raise typer.Exit(code=0 if report.passed else 2)
+
+    status_badge = "[bold green]PASS[/bold green]" if report.passed else "[bold red]FAIL[/bold red]"
+    metrics = report.metrics
+    body = (
+        f"[bold]Status:[/bold] {status_badge}\n"
+        f"[bold]Protótipo:[/bold] {report.prototype_path}\n"
+        f"[bold]Modo de Superfície:[/bold] {report.surface_mode}\n"
+        f"[bold]Erros:[/bold] {len(report.errors)} | [bold]Alertas:[/bold] {len(report.warnings)}\n"
+        f"[bold]Recursos Externos (CDN):[/bold] {metrics.get('external_resources_count', 0)} | "
+        f"[bold]Tokens :root:[/bold] {metrics.get('root_tokens_count', 0)} | "
+        f"[bold]DESIGN.md:[/bold] {'presente' if metrics.get('design_system_doc_present') else 'ausente'}"
+    )
+    console.print(Panel(body, title="Auditoria Determinística do Protótipo", expand=False))
+
+    if report.errors:
+        err_console.print("[bold red]Erros Bloqueantes:[/bold red]")
+        for issue in report.errors:
+            err_console.print(f"  - [{issue.code}] ({issue.source}) {issue.message}")
+
+    if report.warnings:
+        console.print("[bold yellow]Alertas (Warnings):[/bold yellow]")
+        for issue in report.warnings:
+            console.print(f"  - [{issue.code}] ({issue.source}) {issue.message}")
+
+    raise typer.Exit(code=0 if report.passed else 2)
 
 
 if __name__ == "__main__":
