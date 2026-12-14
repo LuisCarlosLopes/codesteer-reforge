@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -26,6 +27,16 @@ from codesteer_reforge.slice_exporter import (
     ExportPreconditionError,
     export_slice,
 )
+from codesteer_reforge.updater import (
+    AUTO_CHECK_TIMEOUT_SECONDS,
+    DEFAULT_BRANCH,
+    DEFAULT_GITHUB_REPO,
+    VALID_UPDATE_METHODS,
+    check_for_updates,
+    format_update_notice,
+    perform_update,
+    should_skip_auto_update_check,
+)
 from scripts._platform import configure_utf8_stdio
 from scripts.adapter_runner import run_adapter
 from scripts.klm_calc import evaluate_klm_budget, format_klm_markdown
@@ -41,6 +52,7 @@ from scripts.trace import (
 
 console = Console()
 err_console = Console(stderr=True)
+_JSON_EMITTED_IN_CURRENT_RUN: bool = False
 
 # Subdiretórios padrão criados exclusivamente dentro de .reforge/ (ou .reforge/modules/<slug>/) durante o init.
 REFORGE_STANDARD_SUBDIRS: tuple[Path, ...] = (
@@ -82,6 +94,8 @@ app = typer.Typer(
 
 def _emit_json(payload: dict[str, Any]) -> None:
     """Imprime JSON puro em stdout sem formatação ANSI para consumo por scripts e testes."""
+    global _JSON_EMITTED_IN_CURRENT_RUN
+    _JSON_EMITTED_IN_CURRENT_RUN = True
     typer.echo(json.dumps(payload, ensure_ascii=False, indent=2))
 
 
@@ -171,8 +185,20 @@ def _version_callback(value: bool) -> None:
         raise typer.Exit(code=0)
 
 
+def _notify_if_update_available() -> None:
+    """Executa verificação automática com cache TTL e emite aviso discreto em stderr se houver atualização."""
+    if _JSON_EMITTED_IN_CURRENT_RUN or "--json" in sys.argv:
+        return
+    if should_skip_auto_update_check():
+        return
+    result = check_for_updates(force=False, timeout=AUTO_CHECK_TIMEOUT_SECONDS)
+    if result.update_available:
+        err_console.print(f"[bold yellow]Aviso:[/bold yellow] {format_update_notice(result)}")
+
+
 @app.callback()
 def main_callback(
+    ctx: typer.Context,
     version: Annotated[
         bool,
         typer.Option(
@@ -183,10 +209,26 @@ def main_callback(
             is_eager=True,
         ),
     ] = False,
+    no_update_check: Annotated[
+        bool,
+        typer.Option(
+            "--no-update-check",
+            help="Desabilita a verificação automática de atualizações da CLI nesta execução.",
+        ),
+    ] = False,
 ) -> None:
     """Ponto de entrada raiz da CLI do CodeSteer Reforge."""
+    global _JSON_EMITTED_IN_CURRENT_RUN
+    _JSON_EMITTED_IN_CURRENT_RUN = False
     configure_utf8_stdio()
     _ = version
+
+    if (
+        not no_update_check
+        and not ctx.resilient_parsing
+        and ctx.invoked_subcommand not in {None, "update"}
+    ):
+        ctx.call_on_close(_notify_if_update_available)
 
 
 @app.command("status")
@@ -1207,6 +1249,127 @@ def eval_cmd(
                 )
 
     raise typer.Exit(code=0 if report.passed else 1)
+
+
+@app.command("update")
+def update_cmd(
+    check_only: Annotated[
+        bool,
+        typer.Option(
+            "--check",
+            "-c",
+            help="Apenas verifica se há nova versão ou commit disponível, sem instalar nada.",
+        ),
+    ] = False,
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run",
+            help="Exibe o método detectado e os comandos de atualização sem executá-los.",
+        ),
+    ] = False,
+    force: Annotated[
+        bool,
+        typer.Option(
+            "--force",
+            help="Força a atualização/reinstalação mesmo se a versão atual já parecer atualizada.",
+        ),
+    ] = False,
+    method: Annotated[
+        str,
+        typer.Option(
+            "--method",
+            help=f"Método de atualização: {', '.join(VALID_UPDATE_METHODS)} (padrão: auto).",
+        ),
+    ] = "auto",
+    branch: Annotated[
+        str,
+        typer.Option(
+            "--branch",
+            help=f"Branch Git remota utilizada na verificação e atualização (padrão: {DEFAULT_BRANCH}).",
+        ),
+    ] = DEFAULT_BRANCH,
+    repo_slug: Annotated[
+        str | None,
+        typer.Option(
+            "--repo-slug",
+            help=f"Repositório GitHub no formato owner/repo (padrão: {DEFAULT_GITHUB_REPO}).",
+        ),
+    ] = None,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emite o resultado completo da verificação/atualização em JSON."),
+    ] = False,
+) -> None:
+    """Verifica e atualiza a CLI do CodeSteer Reforge (detecção automática de uv tool, git clone ou pip)."""
+    try:
+        report = perform_update(
+            check_only=check_only,
+            dry_run=dry_run,
+            force=force,
+            method=method,
+            repo=repo_slug,
+            branch=branch,
+        )
+    except ValueError as exc:
+        if as_json:
+            _emit_json({"updated": False, "error": str(exc)})
+        else:
+            err_console.print(f"[bold red]Erro no comando update:[/bold red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    if as_json:
+        _emit_json(report.to_dict())
+        raise typer.Exit(code=1 if report.error else 0)
+
+    check = report.check_result
+    installed_label = check.installed_version if check else __version__
+    if check and check.installed_commit:
+        installed_label += f" ({check.installed_commit[:7]})"
+
+    remote_label = "-"
+    if check and check.checked:
+        remote_label = check.latest_version or check.installed_version
+        if check.latest_commit:
+            remote_label += f" ({check.latest_commit[:7]})"
+
+    if report.error:
+        status_label = "[bold red]FALHA[/bold red]"
+    elif report.updated:
+        status_label = "[bold green]ATUALIZADO[/bold green]"
+    elif report.dry_run:
+        status_label = "[bold cyan]DRY-RUN[/bold cyan]"
+    elif check and check.update_available:
+        status_label = "[bold yellow]ATUALIZAÇÃO DISPONÍVEL[/bold yellow]"
+    else:
+        status_label = "[bold green]ATUALIZADO[/bold green]"
+
+    body_lines = [
+        f"[bold]Status:[/bold] {status_label}",
+        f"[bold]Instalado:[/bold] {installed_label}",
+        f"[bold]Remoto ({check.repo if check else (repo_slug or DEFAULT_GITHUB_REPO)}@{branch}):[/bold] {remote_label}",
+        f"[bold]Método:[/bold] {report.method}",
+        f"[bold]Resumo:[/bold] {report.message}",
+    ]
+    if check and check.release_url:
+        body_lines.append(f"[bold]Referência:[/bold] {check.release_url}")
+
+    console.print(Panel("\n".join(body_lines), title="CodeSteer Reforge — Atualização da CLI", expand=False))
+
+    if report.commands and (report.dry_run or report.updated or report.error):
+        console.print("[bold]Comandos:[/bold]")
+        for cmd in report.commands:
+            console.print(f"  [cyan]{' '.join(cmd)}[/cyan]")
+
+    if report.error:
+        err_console.print(f"[bold red]Detalhe do erro:[/bold red] {report.error}")
+        raise typer.Exit(code=1)
+
+    if report.updated:
+        console.print(
+            "\n[dim]Dica: se você instalou skills/juízes com --copy (ex.: Windows sem symlink), "
+            "rode 'codesteer-reforge install --ide all --scope global' para sincronizá-los.[/dim]"
+        )
 
 
 if __name__ == "__main__":
