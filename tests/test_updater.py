@@ -430,3 +430,23 @@ def test_expired_cache_triggers_fresh_fetch(
     assert result.from_cache is False
     assert result.update_available is True
     assert result.latest_version == "0.3.0"
+
+
+def test_security_validators_reject_unsafe_urls_repos_and_branches() -> None:
+    """Garante bloqueio de esquemas não-HTTPS, hosts fora da allowlist e injeção em repo/branch."""
+    for bad_url in (
+        "file:///etc/passwd",
+        "http://api.github.com/repos/LuisCarlosLopes/codesteer-reforge/releases/latest",
+        "https://evil.example.com/repos/foo/bar",
+    ):
+        with pytest.raises(ValueError, match="URL bloqueada"):
+            updater._http_get_text(bad_url, timeout=1.0)
+
+    for bad_repo in ("../evil/repo", "owner/repo;rm", "only-owner", "owner/repo/extra"):
+        with pytest.raises(ValueError, match="Repositório GitHub inválido"):
+            updater.validate_repo_slug(bad_repo)
+
+    for bad_branch in ("--upload-pack=evil", "main..other", "branch with space"):
+        with pytest.raises(ValueError, match="Nome de branch inválido"):
+            updater.validate_branch_name(bad_branch)
+

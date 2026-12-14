@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -32,6 +33,7 @@ ENV_UPDATE_REPO: str = "CODESTEER_REFORGE_UPDATE_REPO"
 ENV_CACHE_DIR: str = "CODESTEER_REFORGE_CACHE_DIR"
 
 VALID_UPDATE_METHODS: tuple[str, ...] = ("auto", "uv", "pip", "git")
+ALLOWED_UPDATE_HOSTS: frozenset[str] = frozenset({"api.github.com", "raw.githubusercontent.com"})
 
 _TRUTHY_ENV_VALUES: frozenset[str] = frozenset({"1", "true", "yes", "on"})
 _VERSION_NUMERIC_RE: re.Pattern[str] = re.compile(
@@ -41,6 +43,9 @@ _PYPROJECT_VERSION_RE: re.Pattern[str] = re.compile(
     r'^\s*version\s*=\s*["\']([^"\']+)["\']',
     re.MULTILINE,
 )
+_GITHUB_REPO_SLUG_RE: re.Pattern[str] = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_GIT_BRANCH_RE: re.Pattern[str] = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$")
+_GIT_COMMIT_SHA_RE: re.Pattern[str] = re.compile(r"^[0-9a-fA-F]{7,40}$")
 
 
 @dataclass(frozen=True)
@@ -263,13 +268,44 @@ def _read_direct_url_metadata() -> dict[str, Any] | None:
         return None
 
 
+def validate_repo_slug(repo: str) -> str:
+    """Valida o identificador GitHub `owner/repo` contra travessia de caminho e injeção."""
+    cleaned = repo.strip()
+    if not _GITHUB_REPO_SLUG_RE.match(cleaned) or ".." in cleaned:
+        raise ValueError(
+            f"Repositório GitHub inválido '{repo}'. Use o formato 'owner/repo' apenas com caracteres seguros."
+        )
+    return cleaned
+
+
+def validate_branch_name(branch: str) -> str:
+    """Valida o nome da branch Git remota contra travessia e injeção de opções."""
+    cleaned = branch.strip()
+    if not _GIT_BRANCH_RE.match(cleaned) or ".." in cleaned:
+        raise ValueError(
+            f"Nome de branch inválido '{branch}'. Use apenas caracteres alfanuméricos, '.', '_', '-' ou '/'."
+        )
+    return cleaned
+
+
+def _validate_https_url(url: str) -> str:
+    """Garante esquema HTTPS estrito e host pertencente à allowlist oficial do GitHub."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or parsed.netloc.lower() not in ALLOWED_UPDATE_HOSTS:
+        raise ValueError(
+            f"URL bloqueada por política de segurança (esquema/host não permitido): {url}"
+        )
+    return url
+
+
 def _run_git_capture(repo_dir: Path, args: list[str], timeout: float = 5.0) -> str | None:
-    """Executa um comando git read-only em `repo_dir` e retorna stdout limpo ou None."""
-    if shutil.which("git") is None:
+    """Executa um comando git read-only em `repo_dir` com executável resolvido e retorna stdout limpo."""
+    git_bin = shutil.which("git")
+    if git_bin is None:
         return None
     try:
-        completed = subprocess.run(
-            ["git", "-C", str(repo_dir), *args],
+        completed = subprocess.run(  # noqa: S603 — executável git resolvido via shutil.which, shell=False
+            [git_bin, "-C", str(repo_dir), *args],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -286,11 +322,12 @@ def _run_git_capture(repo_dir: Path, args: list[str], timeout: float = 5.0) -> s
 
 def _is_git_commit_ancestor(repo_dir: Path, commit_sha: str) -> bool:
     """Retorna True se `commit_sha` já faz parte do histórico do HEAD local no clone git."""
-    if shutil.which("git") is None:
+    git_bin = shutil.which("git")
+    if git_bin is None or not _GIT_COMMIT_SHA_RE.match(commit_sha):
         return False
     try:
-        completed = subprocess.run(
-            ["git", "-C", str(repo_dir), "merge-base", "--is-ancestor", commit_sha, "HEAD"],
+        completed = subprocess.run(  # noqa: S603 — executável git resolvido e commit_sha validado em hex
+            [git_bin, "-C", str(repo_dir), "merge-base", "--is-ancestor", commit_sha, "HEAD"],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -377,14 +414,19 @@ def detect_install_info() -> InstallInfo:
 
 
 def _http_get_text(url: str, timeout: float, accept: str = "application/vnd.github+json") -> tuple[int, str]:
-    """Executa uma requisição HTTP GET simples via urllib da biblioteca padrão."""
+    """Executa uma requisição HTTPS GET validada contra hosts GitHub permitidos."""
+    safe_url = _validate_https_url(url)
     headers = {
         "User-Agent": f"{PACKAGE_NAME}/{__version__}",
         "Accept": accept,
     }
-    request = urllib.request.Request(url, headers=headers, method="GET")
+    request = urllib.request.Request(  # noqa: S310 — esquema HTTPS e host GitHub validados acima
+        safe_url,
+        headers=headers,
+        method="GET",
+    )
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310  # nosec B310
             status_code = int(getattr(response, "status", 200))
             body = response.read().decode("utf-8", errors="replace")
             return status_code, body
@@ -416,6 +458,8 @@ def fetch_remote_release_info(
     timeout: float = AUTO_CHECK_TIMEOUT_SECONDS,
 ) -> RemoteReleaseInfo:
     """Consulta a última release e/ou commit da branch padrão no GitHub."""
+    repo = validate_repo_slug(repo)
+    branch = validate_branch_name(branch)
     latest_version: str | None = None
     latest_commit: str | None = None
     release_url: str | None = None
@@ -698,6 +742,9 @@ def build_update_commands(
             f"Método de atualização inválido '{method}'. Use um de: {', '.join(VALID_UPDATE_METHODS)}."
         )
 
+    safe_repo = validate_repo_slug(repo)
+    safe_branch = validate_branch_name(branch)
+
     if normalized_method == "auto":
         if install_info.install_method == "git_clone" and install_info.repo_dir is not None:
             resolved_method = "git"
@@ -710,7 +757,7 @@ def build_update_commands(
     else:
         resolved_method = normalized_method
 
-    git_spec = f"git+https://github.com/{repo}.git@{branch}"
+    git_spec = f"git+https://github.com/{safe_repo}.git@{safe_branch}"
 
     if resolved_method == "uv":
         uv_bin = shutil.which("uv") or "uv"
@@ -857,7 +904,7 @@ def perform_update(
     stderr_parts: list[str] = []
     for cmd in commands:
         try:
-            completed = subprocess.run(
+            completed = subprocess.run(  # noqa: S603 — comandos validados por build_update_commands, shell=False
                 cmd,
                 capture_output=True,
                 text=True,
