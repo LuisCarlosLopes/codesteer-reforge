@@ -29,10 +29,10 @@ Todo Pull Request direcionado à branch `main` passa pelas seguintes verificaç�
 A política da branch `main` está versionada de forma declarativa em [`.github/rulesets/main-protection.json`](../.github/rulesets/main-protection.json):
 
 - Proíbe deleção e *force push* na `main`.
-- Exige Pull Request com **1 aprovação**, **revisão de `CODEOWNERS`** ([`.github/CODEOWNERS`](../.github/CODEOWNERS)), **descarte de aprovações obsoletas** em novos pushes e **resolução de todas as conversas**.
+- Exige Pull Request com **resolução de todas as conversas** e **descarte de aprovações obsoletas** em novos pushes (`required_approving_review_count: 0` e `require_code_owner_review: false` para permitir merge direto pelo mantenedor principal após todos os gates; [`.github/CODEOWNERS`](../.github/CODEOWNERS) segue ativo para atribuição automática de revisão em PRs externos).
 - Exige branch atualizada com `main` (`strict_required_status_checks_policy: true`) e aprovação dos 5 checks obrigatórios (`CI Gate`, `Security Gate`, `Dependency Review`, `CodeQL (python)`, `CodeQL (actions)`).
 - Exige ausência de alertas CodeQL `errors` ou vulnerabilidades `high_or_higher`.
-- **Bypass de Admin (`RepositoryRole` Admin):** permite ao mantenedor principal mergear seus próprios PRs após a aprovação dos gates, mantendo bloqueio total para contribuidores externos.
+- **Bypass de Admin (`RepositoryRole` Admin):** permite ao mantenedor principal operar exceções administrativas quando necessário, mantendo bloqueio total para contribuidores externos.
 
 ---
 
