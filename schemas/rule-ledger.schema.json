@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://codesteer.dev/schemas/reforge/rule-ledger.schema.json",
   "title": "RuleLedger",
-  "description": "Registro canonico de regras de negocio, invariantes e itens de Shadow IT extraidos do sistema legado.",
+  "description": "Registro canonico de regras de negocio, invariantes, formulas, maquinas de estado, perfis de acesso, integracoes e Shadow IT extraidos do sistema legado.",
   "type": "object",
   "required": ["version", "project", "rules"],
   "additionalProperties": false,
@@ -49,7 +49,7 @@
           "confidence": {
             "type": "string",
             "enum": ["CONFIRMED", "INFERRED", "GAP"],
-            "description": "Nivel de confianca: CONFIRMED (verde), INFERRED (amarelo) ou GAP (vermelho)."
+            "description": "Escala unica de confianca: CONFIRMED (verde), INFERRED (amarelo) ou GAP (vermelho)."
           },
           "ui_impact": {
             "type": "boolean",
@@ -71,7 +71,7 @@
                   "interview",
                   "external_evidence"
                 ],
-                "description": "Fonte local ou evidencia externa autenticada importada (ex.: inspecao estatica de artefato compilado) de onde a regra foi extraida."
+                "description": "Fonte local ou evidencia externa autenticada importada de onde a regra foi extraida."
               },
               "location": {
                 "type": "string",
@@ -86,12 +86,12 @@
               "evidence_authority": {
                 "type": "string",
                 "enum": ["observed", "derived", "inferred"],
-                "description": "Autoridade epistemica da evidencia de origem (observed/derived podem sustentar CONFIRMED; inferred nunca promove para CONFIRMED)."
+                "description": "Autoridade epistemica opcional (usada principalmente com evidencias externas autenticadas)."
               },
               "evidence_id": {
                 "type": "string",
                 "pattern": "^ev_[a-f0-9]{12,64}$",
-                "description": "Referencia a um registro autenticado em discovery/evidence-bundle.yaml (ev_<sha256>)."
+                "description": "Referencia opcional a um registro autenticado em discovery/evidence-bundle.yaml."
               },
               "artifact_digest": {
                 "type": "string",
@@ -112,18 +112,18 @@
               "pattern": "^(BR|SH)-[0-9]{3,}$"
             },
             "uniqueItems": true,
-            "description": "IDs de regras ou itens de Shadow IT dos quais esta regra depende (auditados em fecho transitivo pelo ledger_check.py)."
+            "description": "IDs de regras ou itens de Shadow IT dos quais esta regra depende."
           },
           "unknown_lifecycle": {
             "type": "object",
             "required": ["status", "revision"],
             "additionalProperties": false,
-            "description": "Ciclo de vida versionado de incertezas residuais (open, resolved ou reopened) para impedir fechamento silencioso.",
+            "description": "Ciclo de vida opcional de incertezas residuais (retrocompativel; caminho padrao usa confidence).",
             "properties": {
               "status": {
                 "type": "string",
                 "enum": ["open", "resolved", "reopened"],
-                "description": "Estado atual da incerteza: open (aberta), resolved (resolvida) ou reopened (reaberta e bloqueante)."
+                "description": "Estado atual da incerteza."
               },
               "revision": {
                 "type": "integer",
@@ -132,19 +132,138 @@
               },
               "resolved_by": {
                 "type": "string",
-                "minLength": 1,
-                "description": "Identificador do gate ou responsavel humano que resolveu a incerteza."
+                "minLength": 1
               },
               "resolution_evidence_id": {
                 "type": "string",
-                "pattern": "^ev_[a-f0-9]{12,64}$",
-                "description": "ID da evidencia autenticada que comprovou a resolucao da incerteza."
+                "pattern": "^ev_[a-f0-9]{12,64}$"
               },
               "notes": {
-                "type": "string",
-                "description": "Observacoes sobre a abertura, resolucao ou reabertura da incerteza."
+                "type": "string"
               }
             }
+          }
+        }
+      }
+    },
+    "calculations": {
+      "type": "array",
+      "description": "Catalogo estruturado de formulas derivadas, calculos intermediarios e politicas de arredondamento.",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "formula", "inputs", "output_field"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^CALC-[0-9]{3,}$"
+          },
+          "rule_id": {
+            "type": "string",
+            "pattern": "^(BR|SH)-[0-9]{3,}$"
+          },
+          "name": { "type": "string", "minLength": 2 },
+          "formula": { "type": "string", "minLength": 3 },
+          "inputs": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "output_field": { "type": "string", "minLength": 1 },
+          "rounding_mode": {
+            "type": "string",
+            "enum": ["HALF_UP", "HALF_EVEN", "FLOOR", "CEIL", "NONE"]
+          },
+          "decimal_places": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "origin_location": { "type": "string" }
+        }
+      }
+    },
+    "state_machines": {
+      "type": "array",
+      "description": "Maquinas de estado formais das entidades de dominio (impede estados orfaos sem comando).",
+      "items": {
+        "type": "object",
+        "required": ["entity", "state_field", "initial_state", "states", "transitions"],
+        "additionalProperties": false,
+        "properties": {
+          "entity": { "type": "string", "minLength": 2 },
+          "state_field": { "type": "string", "minLength": 2 },
+          "initial_state": { "type": "string", "minLength": 1 },
+          "states": {
+            "type": "array",
+            "minItems": 2,
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "transitions": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["from", "to", "command"],
+              "additionalProperties": false,
+              "properties": {
+                "from": { "type": "string", "minLength": 1 },
+                "to": { "type": "string", "minLength": 1 },
+                "command": { "type": "string", "minLength": 2 },
+                "allowed_roles": {
+                  "type": "array",
+                  "items": { "type": "string", "minLength": 1 }
+                },
+                "guard": { "type": "string" },
+                "rule_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(BR|SH)-[0-9]{3,}$"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "actors_and_roles": {
+      "type": "array",
+      "description": "Perfis de acesso e permissoes identificados no sistema (alimenta auth-rbac.yaml no handoff).",
+      "items": {
+        "type": "object",
+        "required": ["role", "display_name", "permissions"],
+        "additionalProperties": false,
+        "properties": {
+          "role": { "type": "string", "minLength": 2 },
+          "display_name": { "type": "string", "minLength": 2 },
+          "description": { "type": "string" },
+          "permissions": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
+    "integrations": {
+      "type": "array",
+      "description": "Integracoes externas, eventos downstream, arquivos batch e jobs agendados.",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "direction", "protocol"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^INT-[0-9]{3,}$" },
+          "name": { "type": "string", "minLength": 2 },
+          "direction": { "type": "string", "enum": ["inbound", "outbound", "bidirectional"] },
+          "protocol": {
+            "type": "string",
+            "enum": ["rest", "event_outbox", "file", "soap", "batch", "db_link"]
+          },
+          "contract_summary": { "type": "string" },
+          "payload_fields": {
+            "type": "array",
+            "items": { "type": "string" }
           }
         }
       }

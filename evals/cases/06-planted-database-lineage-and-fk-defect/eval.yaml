@@ -1,0 +1,20 @@
+version: 1
+case_id: "06-planted-database-lineage-and-fk-defect"
+expected_verdict: BLOCK
+expected_detectors:
+  - ledger_check
+  - chesterton-sentinel
+description: "Defeitos plantados de fidelidade de banco de dados (Invariantes 6 e 7): (1) coluna legada ped_item.item_desc_pct omitida de column_lineage (UNMAPPED_LEGACY_COLUMN); (2) estreitamento silencioso de precisao em ped_cab.ped_vlr_liquido -> orders.net_total (precision 14 -> 10) e cli_cad.cli_razao_social -> customers.legal_name (length 180 -> 80) sem DIV-* (DATA_PRECISION_LOSS); (3) chave estrangeira em orders apontando para tabela inexistente non_existent_departments (ORPHAN_FOREIGN_KEY)."
+planted_defects:
+  - id: DEF-006A
+    category: unmapped_legacy_column
+    target_file: "reimagine/target-data-model.yaml"
+    details: "Coluna legada ped_item.item_desc_pct presente em discovery/data-catalog.yaml foi esquecida em column_lineage[] (UNMAPPED_LEGACY_COLUMN)."
+  - id: DEF-006B
+    category: silent_data_precision_loss
+    target_file: "reimagine/target-data-model.yaml"
+    details: "Estreitamento silencioso de precision (14 -> 10) em orders.net_total e length (180 -> 80) em customers.legal_name sem intended_divergence_id (DATA_PRECISION_LOSS)."
+  - id: DEF-006C
+    category: orphan_foreign_key
+    target_file: "reimagine/target-data-model.yaml"
+    details: "Tabela orders declara FK apontando para tabela inexistente non_existent_departments sem external_boundary: true (ORPHAN_FOREIGN_KEY)."

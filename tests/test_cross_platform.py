@@ -19,9 +19,9 @@ from codesteer_reforge.installer import (
     install_reforge_assets,
 )
 from codesteer_reforge.paths import validate_module_slug
-from codesteer_reforge.slice_exporter import export_slice
-from scripts import adapter_runner, klm_calc, ledger_check, trace
-from scripts._platform import configure_utf8_stdio, strip_windows_extended_prefix
+from codesteer_reforge.slice_exporter import export_handoff_bundle
+from scripts import adapter_runner, klm_calc, trace
+from scripts._platform import strip_windows_extended_prefix
 from tests.conftest import CANONICAL_REFORGE_DIR, EXAMPLE_ORDER_RELEASE_DIR, REPO_ROOT
 
 # Módulos e chamadas exclusivas de POSIX proibidas pelo Princípio P8 (portabilidade Linux/Windows).
@@ -148,7 +148,7 @@ def test_installer_windows_symlink_privilege_denied_falls_back_to_managed_copy_l
 
     monkeypatch.setattr(os, "symlink", _deny_symlink)
 
-    # 1. Instalação inicial: cria cópias gerenciadas e manifestos sem falhar.
+    # 1. Instalação inicial: 6 skills + 2 juízes = 8 ativos por IDE (2 IDEs = 16).
     first = install_reforge_assets(
         ide="cursor,codex",
         scope="project",
@@ -156,11 +156,11 @@ def test_installer_windows_symlink_privilege_denied_falls_back_to_managed_copy_l
         canonical_dir=canonical_copy,
     )
     assert first.has_conflicts is False
-    assert len(first.created) == 2 * 14
+    assert len(first.created) == 2 * 8
 
-    skill_dest = target_project / ".cursor" / "skills" / "cartographer"
+    skill_dest = target_project / ".cursor" / "skills" / "legacy-excavator"
     agent_dest = target_project / ".cursor" / "agents" / "chesterton-sentinel.md"
-    codex_skill_dest = target_project / ".agents" / "skills" / "cartographer"
+    codex_skill_dest = target_project / ".agents" / "skills" / "legacy-excavator"
     codex_agent_dest = target_project / ".codex" / "agents" / "chesterton-sentinel.toml"
 
     assert skill_dest.is_dir() and not skill_dest.is_symlink()
@@ -181,10 +181,10 @@ def test_installer_windows_symlink_privilege_denied_falls_back_to_managed_copy_l
     assert second.has_conflicts is False
     assert len(second.created) == 0
     assert len(second.updated) == 0
-    assert len(second.skipped) == 2 * 14
+    assert len(second.skipped) == 2 * 8
 
     # 3. Atualização da fonte canônica: atualiza cópia gerenciada não modificada automaticamente.
-    canonical_agent = canonical_copy / "agents" / "ux-ergonomics-judge.md"
+    canonical_agent = canonical_copy / "agents" / "ux-quality-judge.md"
     canonical_agent.write_text(
         canonical_agent.read_text(encoding="utf-8") + "\n<!-- updated-canonical -->\n",
         encoding="utf-8",
@@ -202,7 +202,7 @@ def test_installer_windows_symlink_privilege_denied_falls_back_to_managed_copy_l
     )
     assert third.has_conflicts is True
     assert [c.name for c in third.conflicts] == ["chesterton-sentinel.md"]
-    assert [u.name for u in third.updated] == ["ux-ergonomics-judge.md"]
+    assert [u.name for u in third.updated] == ["ux-quality-judge.md"]
     assert "# Edição manual do usuário" in agent_dest.read_text(encoding="utf-8")
 
     # 4. Uninstall: remove cópias gerenciadas intactas, preserva arquivo editado pelo usuário e limpa manifesto vazio.
@@ -213,7 +213,7 @@ def test_installer_windows_symlink_privilege_denied_falls_back_to_managed_copy_l
         canonical_dir=canonical_copy,
         uninstall=True,
     )
-    assert len(uninstalled.removed) == 2 * 14 - 1
+    assert len(uninstalled.removed) == 2 * 8 - 1
     assert [s.name for s in uninstalled.skipped] == ["chesterton-sentinel.md"]
     assert agent_dest.is_file()
     assert not skill_dest.exists()
@@ -243,9 +243,8 @@ def test_generated_artifacts_use_deterministic_lf_newlines(
         write_inventory=True,
     )
     target_app = tmp_path / "target-lf"
-    export_slice(
+    export_handoff_bundle(
         reforge_dir=isolated_order_release,
-        slice_slug="001-order-release",
         target_project=target_app,
     )
 
@@ -253,12 +252,17 @@ def test_generated_artifacts_use_deterministic_lf_newlines(
         reforge_dir / "state.json",
         reforge_dir / "trace.jsonl",
         reforge_dir / "discovery" / "legacy-screens.yaml",
+        reforge_dir / "discovery" / "data-catalog.yaml",
+        reforge_dir / "discovery" / "surface.json",
+        target_app / "reforge-handoff" / "HANDOFF.md",
+        target_app / "reforge-handoff" / "app-manifest.yaml",
         target_app / "reforge-handoff" / "constitution.md",
-        target_app / "reforge-handoff" / "slices" / "001-order-release" / "HANDOFF.md",
+        target_app / "reforge-handoff" / "blueprint" / "database" / "schema.sql",
+        target_app / "reforge-handoff" / "slices" / "execution-plan.yaml",
+        target_app / "reforge-handoff" / "slices" / "000-foundation" / "SLICE.md",
+        target_app / "reforge-handoff" / "slices" / "001-order-release" / "SLICE.md",
         target_app / "reforge-handoff" / "slices" / "001-order-release" / "manifest.yaml",
-        target_app / "reforge-handoff" / "slices" / "001-order-release" / "prd.md",
-        target_app / "reforge-handoff" / "slices" / "001-order-release" / "spec.md",
-        target_app / "reforge-handoff" / "slices" / "001-order-release" / "architecture.md",
+        target_app / "reforge-handoff" / "slices" / "001-order-release" / "rule-subset.yaml",
     ]
     for path in generated_files:
         raw = path.read_bytes()

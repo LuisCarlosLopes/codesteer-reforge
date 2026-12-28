@@ -259,6 +259,7 @@ def _read_direct_url_metadata() -> dict[str, Any] | None:
     """Lê direct_url.json (PEP 610) dos metadados do pacote instalado, se presente."""
     try:
         dist = importlib.metadata.distribution(PACKAGE_NAME)
+        # Distribution.read_text(filename) não aceita `encoding` e já lê internamente em UTF-8.
         raw = dist.read_text("direct_url.json")
         if not raw:
             return None

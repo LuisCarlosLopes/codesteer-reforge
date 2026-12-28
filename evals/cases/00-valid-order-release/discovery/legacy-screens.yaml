@@ -1,0 +1,53 @@
+version: 1
+project: legacy-b2b-erp
+screens:
+  - id: SCR-001
+    name: "Consulta de Pedidos Pendentes"
+    source_location: "src/ui/OrderSearchPage.tsx:1-210"
+    purpose: "Pesquisar pedidos pendentes de liberacao por numero, cliente ou data."
+    ux_pain_points:
+      - "Ao abrir um pedido, perde os filtros e a posicao de rolagem na grade."
+      - "Nao exibe resumo de risco de credito nem margem liquida na listagem."
+    related_rules: ["SH-001"]
+
+  - id: SCR-002
+    name: "Ficha Cadastral e Limite do Cliente"
+    source_location: "src/ui/CustomerCreditPage.tsx:1-185"
+    purpose: "Exibir limite total, limite consumido e limite disponivel do cliente."
+    ux_pain_points:
+      - "Exige abrir nova aba/janela a partir do codigo do cliente e voltar manualmente."
+    related_rules: ["BR-001"]
+
+  - id: SCR-003
+    name: "Consulta de Titulos em Aberto e Vencidos"
+    source_location: "src/ui/ReceivablesOverduePage.tsx:1-240"
+    purpose: "Listar duplicatas em aberto e destacar titulos vencidos ha mais de 15 dias."
+    ux_pain_points:
+      - "Operador precisa anotar o maior atraso manualmente antes de ir para a tela de liberacao."
+    related_rules: ["BR-002"]
+
+  - id: SCR-004
+    name: "Itens, Descontos e Estoque do Pedido"
+    source_location: "src/ui/OrderItemsModal.tsx:1-310"
+    purpose: "Conferir itens, ajustar desconto por item em modal individual e verificar saldo de estoque."
+    ux_pain_points:
+      - "Cada ajuste de desconto exige clicar na linha, abrir modal, salvar e recarregar a tela."
+      - "Operador exporta os dados para planilha Excel externa (SH-001) para conferir margem liquida."
+    related_rules: ["SH-001"]
+
+  - id: SCR-005
+    name: "Liberacao de Credito e Alcada"
+    source_location: "src/ui/ReleaseModal.tsx:1-190"
+    purpose: "Executar comando de liberacao do pedido validando alcada gerencial e inadimplencia."
+    ux_pain_points:
+      - "Exige 3 popups de confirmacao sequenciais redundantes (BR-003)."
+      - "Valida regras apenas apos submissao, sem mostrar o risco consolidado antes do clique."
+    related_rules: ["BR-001", "BR-002", "BR-003"]
+
+  - id: SCR-006
+    name: "Confirmacao de Encaminhamento para Faturamento"
+    source_location: "src/ui/BillingDispatchPage.tsx:1-130"
+    purpose: "Confirmar envio do pedido liberado para a fila de emissao de nota fiscal."
+    ux_pain_points:
+      - "Tela redundante apenas para exibir protocolo de liberacao e clicar em Concluir."
+    related_rules: []

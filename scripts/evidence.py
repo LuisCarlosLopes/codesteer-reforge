@@ -42,6 +42,7 @@ VALID_INSPECT_VIEWS: tuple[str, ...] = (
     "rules",
     "unknowns",
     "screens",
+    "data",
     "parity",
     "evidence",
 )
@@ -677,6 +678,7 @@ def inspect_reforge_view(
     ledger = _safe_load_yaml(resolved / "discovery" / "rule-ledger.yaml") or {}
     decisions = _safe_load_yaml(resolved / "reimagine" / "rule-decisions.yaml") or {}
     screens_doc = _safe_load_yaml(resolved / "discovery" / "legacy-screens.yaml") or {}
+    data_catalog_doc = _safe_load_yaml(resolved / "discovery" / "data-catalog.yaml") or {}
     ux_doc = _safe_load_yaml(resolved / "reimagine" / "ux-consolidation-map.yaml") or {}
     parity_doc = _safe_load_yaml(resolved / "verification" / "parity-matrix.yaml") or {}
     evidence_doc = _safe_load_yaml(resolved / EVIDENCE_BUNDLE_REL_PATH) or {}
@@ -722,6 +724,7 @@ def inspect_reforge_view(
                 "decisions_total": len(decision_map),
                 "verdicts": verdict_counts,
                 "legacy_screens_total": len(screens_doc.get("screens") or []),
+                "data_tables_total": len(data_catalog_doc.get("tables") or []),
                 "unreadable_binaries_total": len(unreadable_binaries),
                 "binary_gap_drafts_total": len(binary_gap_rules),
                 "workspaces_total": len(ux_doc.get("workspaces") or []),
@@ -823,6 +826,78 @@ def inspect_reforge_view(
                 "reforge_dir": str(resolved),
                 "adapter": screens_doc.get("adapter"),
                 "unreadable_binaries": list(screens_doc.get("unreadable_binaries") or []),
+            },
+            offset=offset,
+            limit=limit,
+            budget_bytes=budget_bytes,
+        )
+
+    if view == "data":
+        data_items: list[dict[str, Any]] = []
+        for tbl in data_catalog_doc.get("tables") or []:
+            if not isinstance(tbl, dict):
+                continue
+            if confidence and str(tbl.get("confidence") or "").upper() != confidence.upper():
+                continue
+            columns = tbl.get("columns") if isinstance(tbl.get("columns"), list) else []
+            item: dict[str, Any] = {
+                "kind": "table",
+                "name": tbl.get("name"),
+                "column_count": len(columns),
+                "confidence": tbl.get("confidence"),
+                "origin": tbl.get("origin"),
+            }
+            if tbl.get("schema"):
+                item["schema"] = tbl.get("schema")
+            if isinstance(tbl.get("primary_key"), list) and tbl["primary_key"]:
+                item["primary_key"] = list(tbl["primary_key"])
+            data_items.append(item)
+
+        for vw in data_catalog_doc.get("views") or []:
+            if not isinstance(vw, dict):
+                continue
+            if confidence and str(vw.get("confidence") or "").upper() != confidence.upper():
+                continue
+            view_item: dict[str, Any] = {
+                "kind": "view",
+                "name": vw.get("name"),
+                "confidence": vw.get("confidence"),
+                "origin": vw.get("origin"),
+            }
+            if isinstance(vw.get("referenced_tables"), list):
+                view_item["referenced_tables"] = list(vw["referenced_tables"])
+            data_items.append(view_item)
+
+        for prog in data_catalog_doc.get("programmables") or []:
+            if not isinstance(prog, dict):
+                continue
+            if confidence and str(prog.get("confidence") or "").upper() != confidence.upper():
+                continue
+            prog_kind = str(prog.get("kind") or "procedure").strip().lower()
+            if prog_kind not in {"procedure", "function", "trigger"}:
+                prog_kind = "procedure"
+            prog_item: dict[str, Any] = {
+                "kind": prog_kind,
+                "name": prog.get("name"),
+                "confidence": prog.get("confidence"),
+                "origin": prog.get("origin"),
+            }
+            if isinstance(prog.get("tables_read"), list):
+                prog_item["tables_read"] = list(prog["tables_read"])
+            if isinstance(prog.get("tables_written"), list):
+                prog_item["tables_written"] = list(prog["tables_written"])
+            if prog.get("summary"):
+                prog_item["summary"] = prog.get("summary")
+            data_items.append(prog_item)
+
+        return _paginate_with_budget(
+            data_items,
+            base_envelope={
+                "view": "data",
+                "reforge_dir": str(resolved),
+                "catalog_exists": (resolved / "discovery" / "data-catalog.yaml").is_file(),
+                "sql_dialect": data_catalog_doc.get("sql_dialect"),
+                "source_adapter": data_catalog_doc.get("source_adapter"),
             },
             offset=offset,
             limit=limit,

@@ -1,4 +1,4 @@
-"""Instalador multi-IDE via symlinks (com fallback gerenciado no Windows) e subagentes TOML."""
+"""Instalador multi-IDE via symlinks (com fallback gerenciado no Windows) e formatos nativos por IDE."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import re
 import shutil
 import tomllib
 from collections.abc import Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -29,8 +30,10 @@ SUPPORTED_IDES: tuple[str, ...] = (
 )
 VALID_SCOPES: tuple[str, ...] = ("project", "global")
 
-# Prefixo identificador gravado no topo de arquivos gerados (ex.: TOML de subagentes do Codex).
+# Prefixos identificadores gravados em arquivos gerados pelo CodeSteer Reforge para update/uninstall seguro.
 CODEX_MANAGED_HEADER_PREFIX: str = "# Managed by codesteer-reforge"
+MANAGED_HTML_COMMENT_PREFIX: str = "<!-- Managed by codesteer-reforge"
+CLAUDE_READONLY_DISALLOWED_TOOLS: str = "Write, Edit, MultiEdit"
 
 # Manifesto interno criado apenas quando o fallback de cópia gerenciada (ex.: Windows sem symlink) é usado.
 MANAGED_COPY_MANIFEST_FILENAME: str = ".codesteer-reforge-manifest.json"
@@ -296,12 +299,8 @@ def _format_toml_multiline_basic_string(value: str) -> str:
     return f'"""\n{escaped}\n"""'
 
 
-def render_codex_agent_toml(agent_md_path: Path) -> tuple[str, str]:
-    """Converte um subagente Markdown canônico (.reforge/agents/*.md) para TOML do Codex.
-
-    Segue o schema oficial de custom agents do Codex (`name`, `description` e
-    `developer_instructions`), validando o resultado com `tomllib.loads()`.
-    """
+def _parse_canonical_agent_markdown(agent_md_path: Path) -> tuple[dict[str, Any], str]:
+    """Extrai frontmatter YAML e corpo Markdown normalizado (LF) de um subagente canônico."""
     raw_text = agent_md_path.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
     frontmatter: dict[str, Any] = {}
     body = raw_text.strip()
@@ -313,40 +312,197 @@ def render_codex_agent_toml(agent_md_path: Path) -> tuple[str, str]:
             frontmatter = parsed_fm
         body = match.group(2).strip()
 
+    return frontmatter, body
+
+
+def _yaml_scalar_line(key: str, value: str) -> str:
+    """Formata um campo escalar YAML seguro em uma linha sem quebra inesperada."""
+    dumped = yaml.safe_dump(
+        {key: value},
+        allow_unicode=True,
+        sort_keys=False,
+        width=10000,
+    ).strip()
+    return dumped
+
+
+def render_codex_agent_toml(agent_md_path: Path) -> tuple[str, str]:
+    """Converte um subagente Markdown canônico (.reforge/agents/*.md) para TOML do Codex.
+
+    Segue o schema oficial de custom agents do Codex (`name`, `description`,
+    `sandbox_mode = "read-only"` quando `readonly: true` e `developer_instructions`),
+    validando o resultado com `tomllib.loads()`.
+    """
+    frontmatter, body = _parse_canonical_agent_markdown(agent_md_path)
     agent_name = str(frontmatter.get("name") or agent_md_path.stem).strip()
     description = str(
         frontmatter.get("description")
         or f"Subagente canônico {agent_name} do CodeSteer Reforge."
     ).strip()
+    is_readonly = frontmatter.get("readonly") is True
 
     header = (
         f"{CODEX_MANAGED_HEADER_PREFIX} "
         f"(source: {agent_md_path.name}) — não edite manualmente."
     )
-    rendered = (
-        f"{header}\n"
-        f"name = {json.dumps(agent_name, ensure_ascii=False)}\n"
-        f"description = {json.dumps(description, ensure_ascii=False)}\n"
-        f"developer_instructions = {_format_toml_multiline_basic_string(body)}\n"
-    )
+    lines = [
+        header,
+        f"name = {json.dumps(agent_name, ensure_ascii=False)}",
+        f"description = {json.dumps(description, ensure_ascii=False)}",
+    ]
+    if is_readonly:
+        lines.append('sandbox_mode = "read-only"')
+    lines.append(f"developer_instructions = {_format_toml_multiline_basic_string(body)}")
+    rendered = "\n".join(lines) + "\n"
 
     # Garante determinismo e validade sintática do TOML gerado via stdlib tomllib.
     parsed = tomllib.loads(rendered)
     if parsed.get("name") != agent_name or parsed.get("description") != description:
         raise ValueError(f"Falha ao validar TOML gerado para subagente Codex: {agent_md_path}")
+    if is_readonly and parsed.get("sandbox_mode") != "read-only":
+        raise ValueError(f"sandbox_mode read-only ausente no TOML do Codex: {agent_md_path}")
 
     return f"{agent_md_path.stem}.toml", rendered
 
 
-def _is_managed_codex_agent_file(path: Path) -> bool:
-    """Verifica se um arquivo TOML existente foi gerado e é gerenciado pelo CodeSteer Reforge."""
+def render_claude_agent_markdown(agent_md_path: Path) -> tuple[str, str]:
+    """Gera o subagente nativo do Claude Code (.claude/agents/<name>.md) com disallowedTools read-only."""
+    frontmatter, body = _parse_canonical_agent_markdown(agent_md_path)
+    agent_name = str(frontmatter.get("name") or agent_md_path.stem).strip()
+    description = str(
+        frontmatter.get("description")
+        or f"Subagente canônico {agent_name} do CodeSteer Reforge."
+    ).strip()
+    is_readonly = frontmatter.get("readonly") is True
+
+    fm_lines = [
+        "---",
+        _yaml_scalar_line("name", agent_name),
+        _yaml_scalar_line("description", description),
+    ]
+    if is_readonly:
+        fm_lines.append(f"disallowedTools: {CLAUDE_READONLY_DISALLOWED_TOOLS}")
+    fm_lines.append("---")
+
+    marker = (
+        f"{MANAGED_HTML_COMMENT_PREFIX} "
+        f"(source: {agent_md_path.name}) — não edite manualmente. -->"
+    )
+    rendered = "\n".join(fm_lines) + f"\n{marker}\n\n{body}\n"
+    return f"{agent_md_path.stem}.md", rendered
+
+
+def render_copilot_agent_markdown(agent_md_path: Path) -> tuple[str, str]:
+    """Gera o agente customizado nativo do GitHub Copilot (<name>.agent.md) com ferramentas read-only."""
+    frontmatter, body = _parse_canonical_agent_markdown(agent_md_path)
+    agent_name = str(frontmatter.get("name") or agent_md_path.stem).strip()
+    description = str(
+        frontmatter.get("description")
+        or f"Agente canônico {agent_name} do CodeSteer Reforge."
+    ).strip()
+    is_readonly = frontmatter.get("readonly") is True
+
+    fm_lines = [
+        "---",
+        _yaml_scalar_line("name", agent_name),
+        _yaml_scalar_line("description", description),
+    ]
+    if is_readonly:
+        fm_lines.append('tools: ["read", "search"]')
+    fm_lines.append("---")
+
+    marker = (
+        f"{MANAGED_HTML_COMMENT_PREFIX} "
+        f"(source: {agent_md_path.name}) — não edite manualmente. -->"
+    )
+    rendered = "\n".join(fm_lines) + f"\n{marker}\n\n{body}\n"
+    return f"{agent_md_path.stem}.agent.md", rendered
+
+
+def render_kiro_agent_json(agent_md_path: Path) -> tuple[str, str]:
+    """Gera o agente nativo do Kiro (.kiro/agents/<name>.json) em JSON válido e read-only."""
+    frontmatter, body = _parse_canonical_agent_markdown(agent_md_path)
+    agent_name = str(frontmatter.get("name") or agent_md_path.stem).strip()
+    description = str(
+        frontmatter.get("description")
+        or f"Agente canônico {agent_name} do CodeSteer Reforge."
+    ).strip()
+    is_readonly = frontmatter.get("readonly") is True
+
+    payload: dict[str, Any] = {
+        "name": agent_name,
+        "description": description,
+        "prompt": body,
+        "tools": ["read"] if is_readonly else ["read", "write"],
+        "managed_by": "codesteer-reforge",
+    }
+    rendered = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+
+    # Valida determinismo e sintaxe JSON antes de persistir.
+    parsed = json.loads(rendered)
+    if parsed.get("name") != agent_name or parsed.get("managed_by") != "codesteer-reforge":
+        raise ValueError(f"Falha ao validar JSON gerado para agente Kiro: {agent_md_path}")
+
+    return f"{agent_md_path.stem}.json", rendered
+
+
+def render_antigravity_judge_skill_markdown(agent_md_path: Path) -> tuple[str, str]:
+    """Gera skill invocável em contexto limpo para um juiz read-only no Antigravity (<skill_dir>/<name>/SKILL.md)."""
+    frontmatter, body = _parse_canonical_agent_markdown(agent_md_path)
+    agent_name = str(frontmatter.get("name") or agent_md_path.stem).strip()
+    description = str(
+        frontmatter.get("description")
+        or f"Juiz adversarial 100% read-only {agent_name} do CodeSteer Reforge."
+    ).strip()
+
+    fm_lines = [
+        "---",
+        _yaml_scalar_line("name", agent_name),
+        _yaml_scalar_line("description", description),
+        "---",
+    ]
+    marker = (
+        f"{MANAGED_HTML_COMMENT_PREFIX} "
+        f"(source: {agent_md_path.name}; target: antigravity-judge-skill) — não edite manualmente. -->"
+    )
+    rendered = "\n".join(fm_lines) + f"\n{marker}\n\n{body}\n"
+    return agent_md_path.stem, rendered
+
+
+def is_managed_generated_file(path: Path, file_format: str) -> bool:
+    """Verifica se um arquivo gerado (toml, markdown ou json) é gerenciado pelo CodeSteer Reforge."""
     if not path.is_file() or path.is_symlink():
         return False
     try:
-        first_line = path.read_text(encoding="utf-8").splitlines()[0]
-    except (OSError, UnicodeDecodeError, IndexError):
+        raw_text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
         return False
-    return first_line.startswith(CODEX_MANAGED_HEADER_PREFIX)
+
+    if file_format == "toml":
+        lines = raw_text.splitlines()
+        return bool(lines) and lines[0].startswith(CODEX_MANAGED_HEADER_PREFIX)
+
+    if file_format == "json":
+        try:
+            parsed = json.loads(raw_text)
+        except json.JSONDecodeError:
+            return False
+        return isinstance(parsed, dict) and parsed.get("managed_by") == "codesteer-reforge"
+
+    if file_format == "markdown":
+        head_lines = raw_text.splitlines()[:40]
+        return any(
+            line.strip().startswith(MANAGED_HTML_COMMENT_PREFIX)
+            or line.strip().startswith(CODEX_MANAGED_HEADER_PREFIX)
+            for line in head_lines
+        )
+
+    return False
+
+
+def _is_managed_codex_agent_file(path: Path) -> bool:
+    """Verifica se um arquivo TOML existente foi gerado e é gerenciado pelo CodeSteer Reforge."""
+    return is_managed_generated_file(path, "toml")
 
 
 def _remove_existing_path(path: Path) -> None:
@@ -499,14 +655,17 @@ def install_reforge_assets(
     """Cria, atualiza ou remove skills e subagentes de .reforge/ para as IDEs/harnesses suportados.
 
     A operação é estritamente idempotente e compatível com Linux, Windows e macOS:
-    - Para skills (em todas as IDEs, incluindo `.agents/skills/` no Codex) e subagentes `.md`,
-      cria symlinks idempotentes apontando para `.reforge/`; no Windows sem privilégio de symlink
-      (ou quando `copy_mode=True`), aplica fallback automático para cópia gerenciada com SHA-256.
-    - Para subagentes do Codex, gera arquivos `.toml` gerenciados em `.codex/agents/` (ou
-      `~/.codex/agents/`), seguindo o schema oficial de custom agents do Codex.
-    - Na instalação, nunca sobrescreve arquivos reais do usuário sem `force=True`.
-    - Na desinstalação (`uninstall=True`), remove exclusivamente symlinks, cópias gerenciadas
-      não modificadas e arquivos TOML gerenciados pelo CodeSteer Reforge, preservando arquivos reais.
+    - Skills em todas as IDEs usam symlink (com fallback automático para cópia gerenciada por
+      SHA-256 no Windows sem privilégio de symlink ou quando `copy_mode=True`).
+    - Subagentes read-only são materializados no formato nativo de cada IDE:
+      - Cursor: symlink/cópia em `.cursor/agents/<name>.md` (`readonly: true` canônico);
+      - Claude Code: `.claude/agents/<name>.md` gerado com `disallowedTools: Write, Edit, MultiEdit`;
+      - GitHub Copilot: `.github/agents/<name>.agent.md` (ou `~/.copilot/agents/`) gerado;
+      - Codex: `.codex/agents/<name>.toml` gerado com `sandbox_mode = "read-only"`;
+      - Kiro: `.kiro/agents/<name>.json` gerado com `tools: ["read"]`;
+      - Antigravity: `.agent/agents/<name>.md` + skill invocável em `.agent/skills/<name>/SKILL.md`.
+    - Nunca sobrescreve arquivos reais do usuário sem `force=True`, e `--uninstall` remove apenas
+      ativos gerenciados pelo CodeSteer Reforge.
     """
     normalized_scope = scope.strip().lower()
     if normalized_scope not in VALID_SCOPES:
@@ -552,18 +711,36 @@ def install_reforge_assets(
                 ide_name, kind, normalized_scope, resolved_root, resolved_home
             )
 
-            # Codex define custom subagents via arquivos TOML em .codex/agents/*.toml.
-            if ide_name == "codex" and kind == "agent":
-                toml_name, toml_content = render_codex_agent_toml(source_path)
-                dest_path = asset_dir / toml_name
+            # Formatos nativos gerados para subagentes por IDE.
+            if kind == "agent" and ide_name in {"codex", "claude", "copilot", "kiro"}:
+                if ide_name == "codex":
+                    gen_name, gen_content = render_codex_agent_toml(source_path)
+                    file_format = "toml"
+                    file_label = "arquivo TOML do Codex"
+                elif ide_name == "claude":
+                    gen_name, gen_content = render_claude_agent_markdown(source_path)
+                    file_format = "markdown"
+                    file_label = "agente read-only do Claude Code"
+                elif ide_name == "copilot":
+                    gen_name, gen_content = render_copilot_agent_markdown(source_path)
+                    file_format = "markdown"
+                    file_label = "agente .agent.md do GitHub Copilot"
+                else:
+                    gen_name, gen_content = render_kiro_agent_json(source_path)
+                    file_format = "json"
+                    file_label = "agente JSON do Kiro"
+
+                dest_path = asset_dir / gen_name
                 if uninstall:
                     _process_generated_file_uninstall(
                         report=report,
                         ide_name=ide_name,
                         kind=kind,
-                        asset_name=toml_name,
+                        asset_name=gen_name,
                         source_path=source_path,
                         dest_path=dest_path,
+                        file_format=file_format,
+                        file_label=file_label,
                         dry_run=dry_run,
                     )
                 else:
@@ -571,10 +748,13 @@ def install_reforge_assets(
                         report=report,
                         ide_name=ide_name,
                         kind=kind,
-                        asset_name=toml_name,
+                        asset_name=gen_name,
                         source_path=source_path,
                         dest_path=dest_path,
-                        content=toml_content,
+                        content=gen_content,
+                        file_format=file_format,
+                        file_label=file_label,
+                        canonical_dir=resolved_canonical,
                         dry_run=dry_run,
                         force=force,
                     )
@@ -608,6 +788,44 @@ def install_reforge_assets(
                     force=force,
                     copy_mode=copy_mode,
                 )
+
+            # Antigravity também expõe os 2 juízes como skills invocáveis em contexto limpo.
+            if ide_name == "antigravity" and kind == "agent":
+                skill_base_dir = _resolve_ide_asset_dir(
+                    ide_name, "skill", normalized_scope, resolved_root, resolved_home
+                )
+                judge_slug, judge_skill_content = render_antigravity_judge_skill_markdown(
+                    source_path
+                )
+                judge_skill_dest = skill_base_dir / judge_slug / "SKILL.md"
+                if uninstall:
+                    _process_generated_file_uninstall(
+                        report=report,
+                        ide_name=ide_name,
+                        kind="agent_skill",
+                        asset_name=f"{judge_slug}/SKILL.md",
+                        source_path=source_path,
+                        dest_path=judge_skill_dest,
+                        file_format="markdown",
+                        file_label="skill de juiz do Antigravity",
+                        dry_run=dry_run,
+                        cleanup_empty_parent=True,
+                    )
+                else:
+                    _process_generated_file_install(
+                        report=report,
+                        ide_name=ide_name,
+                        kind="agent_skill",
+                        asset_name=f"{judge_slug}/SKILL.md",
+                        source_path=source_path,
+                        dest_path=judge_skill_dest,
+                        content=judge_skill_content,
+                        file_format="markdown",
+                        file_label="skill de juiz do Antigravity",
+                        canonical_dir=resolved_canonical,
+                        dry_run=dry_run,
+                        force=force,
+                    )
 
     return report
 
@@ -943,12 +1161,16 @@ def _process_generated_file_install(
     source_path: Path,
     dest_path: Path,
     content: str,
+    file_format: str,
+    file_label: str,
+    canonical_dir: Path,
     dry_run: bool,
     force: bool,
 ) -> None:
-    """Processa a instalação idempotente de arquivo gerado (ex.: subagente TOML do Codex)."""
+    """Processa a instalação idempotente de arquivo gerado (TOML, Markdown ou JSON) por IDE."""
     if dest_path.is_symlink():
-        if not force:
+        is_canonical_symlink = _symlink_points_to_canonical(dest_path, canonical_dir)
+        if not is_canonical_symlink and not force:
             report.conflicts.append(
                 LinkAction(
                     ide=ide_name,
@@ -974,7 +1196,11 @@ def _process_generated_file_install(
                 source=source_path,
                 destination=dest_path,
                 status="updated",
-                reason="Symlink substituído por arquivo TOML do Codex mediante --force.",
+                reason=(
+                    f"Symlink canônico migrado para {file_label}."
+                    if is_canonical_symlink
+                    else f"Symlink substituído por {file_label} mediante --force."
+                ),
             )
         )
         return
@@ -1007,7 +1233,7 @@ def _process_generated_file_install(
                     source=source_path,
                     destination=dest_path,
                     status="updated",
-                    reason="Diretório substituído por arquivo TOML do Codex mediante --force.",
+                    reason=f"Diretório substituído por {file_label} mediante --force.",
                 )
             )
             return
@@ -1026,12 +1252,12 @@ def _process_generated_file_install(
                     source=source_path,
                     destination=dest_path,
                     status="skipped",
-                    reason="Arquivo TOML do Codex já está atualizado.",
+                    reason=f"{file_label.capitalize()} já está atualizado.",
                 )
             )
             return
 
-        is_managed = _is_managed_codex_agent_file(dest_path)
+        is_managed = is_managed_generated_file(dest_path, file_format)
         if is_managed or force:
             if not dry_run:
                 dest_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1045,9 +1271,9 @@ def _process_generated_file_install(
                     destination=dest_path,
                     status="updated",
                     reason=(
-                        "Arquivo TOML do Codex atualizado a partir do artefato canônico."
+                        f"{file_label.capitalize()} atualizado a partir do artefato canônico."
                         if is_managed
-                        else "Destino substituído por arquivo TOML do Codex mediante --force."
+                        else f"Destino substituído por {file_label} mediante --force."
                     ),
                 )
             )
@@ -1077,7 +1303,7 @@ def _process_generated_file_install(
             source=source_path,
             destination=dest_path,
             status="created",
-            reason="Arquivo TOML de subagente do Codex gerado com sucesso.",
+            reason=f"{file_label.capitalize()} gerado com sucesso.",
         )
     )
 
@@ -1090,9 +1316,12 @@ def _process_generated_file_uninstall(
     asset_name: str,
     source_path: Path,
     dest_path: Path,
+    file_format: str,
+    file_label: str,
     dry_run: bool,
+    cleanup_empty_parent: bool = False,
 ) -> None:
-    """Remove exclusivamente arquivos TOML gerenciados pelo CodeSteer Reforge, preservando arquivos reais."""
+    """Remove exclusivamente arquivos gerados pelo CodeSteer Reforge, preservando arquivos reais."""
     if dest_path.is_symlink():
         report.skipped.append(
             LinkAction(
@@ -1108,9 +1337,13 @@ def _process_generated_file_uninstall(
         return
 
     if dest_path.is_file():
-        if _is_managed_codex_agent_file(dest_path):
+        if is_managed_generated_file(dest_path, file_format):
             if not dry_run:
                 dest_path.unlink()
+                if cleanup_empty_parent:
+                    with suppress(OSError):
+                        if dest_path.parent.is_dir() and not any(dest_path.parent.iterdir()):
+                            dest_path.parent.rmdir()
             report.removed.append(
                 LinkAction(
                     ide=ide_name,
@@ -1119,7 +1352,7 @@ def _process_generated_file_uninstall(
                     source=source_path,
                     destination=dest_path,
                     status="removed",
-                    reason="Arquivo TOML gerenciado pelo CodeSteer Reforge removido.",
+                    reason=f"{file_label.capitalize()} gerenciado pelo CodeSteer Reforge removido.",
                 )
             )
             return
@@ -1159,7 +1392,7 @@ def _process_generated_file_uninstall(
             source=source_path,
             destination=dest_path,
             status="skipped",
-            reason="Arquivo TOML não instalado.",
+            reason=f"{file_label.capitalize()} não instalado.",
         )
     )
 

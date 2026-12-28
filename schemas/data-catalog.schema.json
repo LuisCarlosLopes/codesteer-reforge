@@ -1,0 +1,332 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://codesteer.dev/schemas/reforge/data-catalog.schema.json",
+  "title": "LegacyDataCatalog",
+  "description": "Catalogo estruturado As-Is do banco de dados legado (tabelas, colunas, tipos exatos, constraints, indices, views, procedures, triggers e queries SQL estaticas).",
+  "type": "object",
+  "required": ["version", "project", "tables"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Versao do schema do catalogo de dados legado."
+    },
+    "project": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Identificador do projeto legado analisado."
+    },
+    "source_adapter": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Nome do SourceAdapter que executou a extracao estatica inicial."
+    },
+    "sql_dialect": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Dialeto SQL detectado ou informado para o banco legado (ex.: postgresql, sqlserver, firebird, oracle, mysql, sqlite, ansi_sql)."
+    },
+    "tables": {
+      "type": "array",
+      "description": "Inventario estruturado de tabelas fisicas do sistema legado.",
+      "items": {
+        "type": "object",
+        "required": ["name", "origin", "confidence", "columns"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Nome da tabela no banco legado."
+          },
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Schema/namespace SQL da tabela (ex.: dbo, public), quando aplicavel."
+          },
+          "description": {
+            "type": "string",
+            "description": "Resumo funcional da tabela no legado."
+          },
+          "origin": {
+            "$ref": "#/$defs/origin_ref"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": ["CONFIRMED", "INFERRED", "GAP"],
+            "description": "Nivel de confianca da estrutura capturada da tabela."
+          },
+          "columns": {
+            "type": "array",
+            "description": "Definicao detalhada das colunas da tabela.",
+            "items": {
+              "type": "object",
+              "required": ["name", "raw_type"],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Nome da coluna na tabela legada."
+                },
+                "raw_type": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Tipo SQL ou ORM bruto observado no legado (ex.: NUMERIC(14,2), VARCHAR(32), TStringField)."
+                },
+                "canonical_type": {
+                  "type": "string",
+                  "enum": [
+                    "uuid",
+                    "integer",
+                    "bigint",
+                    "decimal",
+                    "float",
+                    "boolean",
+                    "string",
+                    "text",
+                    "date",
+                    "time",
+                    "timestamp",
+                    "json",
+                    "binary",
+                    "enum",
+                    "unknown"
+                  ],
+                  "description": "Tipo logico normalizado independente de dialeto."
+                },
+                "length": {
+                  "type": ["integer", "null"],
+                  "minimum": 1,
+                  "description": "Tamanho maximo de colunas textuais ou binarias."
+                },
+                "precision": {
+                  "type": ["integer", "null"],
+                  "minimum": 1,
+                  "description": "Precisao total de colunas numericas/decimais."
+                },
+                "scale": {
+                  "type": ["integer", "null"],
+                  "minimum": 0,
+                  "description": "Casas decimais (escala) de colunas numericas/decimais."
+                },
+                "nullable": {
+                  "type": "boolean",
+                  "description": "Indica se a coluna aceita valores nulos."
+                },
+                "default": {
+                  "type": ["string", "number", "boolean", "null"],
+                  "description": "Valor padrao (DEFAULT) declarado no DDL ou modelo."
+                },
+                "is_pk": {
+                  "type": "boolean",
+                  "description": "Indica se a coluna compoe a chave primaria."
+                },
+                "fk_target": {
+                  "type": ["string", "null"],
+                  "description": "Referencia FK direta no formato tabela.coluna, quando observada."
+                },
+                "notes": {
+                  "type": "string",
+                  "description": "Observacoes sobre semantica, formato ou bindings de UI (ex.: DataField, MaxLength)."
+                }
+              }
+            }
+          },
+          "primary_key": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "description": "Lista ordenada de colunas da chave primaria."
+          },
+          "foreign_keys": {
+            "type": "array",
+            "description": "Relacionamentos de chave estrangeira declarados ou inferidos.",
+            "items": {
+              "type": "object",
+              "required": ["columns", "ref_table", "ref_columns"],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Nome da constraint FK."
+                },
+                "columns": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "string", "minLength": 1 },
+                  "description": "Colunas locais que compoem a chave estrangeira."
+                },
+                "ref_table": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Tabela referenciada pela FK."
+                },
+                "ref_columns": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "string", "minLength": 1 },
+                  "description": "Colunas referenciadas na tabela destino."
+                },
+                "on_delete": {
+                  "type": "string",
+                  "description": "Acao referencial ON DELETE (ex.: CASCADE, RESTRICT, SET NULL)."
+                },
+                "on_update": {
+                  "type": "string",
+                  "description": "Acao referencial ON UPDATE."
+                }
+              }
+            }
+          },
+          "unique_constraints": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["columns"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "columns": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "string", "minLength": 1 }
+                }
+              }
+            },
+            "description": "Constraints UNIQUE declaradas na tabela."
+          },
+          "check_constraints": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["expression"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "expression": { "type": "string", "minLength": 1 }
+              }
+            },
+            "description": "Constraints CHECK observadas no DDL."
+          },
+          "indexes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["columns"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "columns": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "string", "minLength": 1 }
+                },
+                "unique": { "type": "boolean" },
+                "where": { "type": "string" }
+              }
+            },
+            "description": "Indices observados no DDL ou migrations."
+          }
+        }
+      }
+    },
+    "views": {
+      "type": "array",
+      "description": "Views e materialized views observadas no banco legado.",
+      "items": {
+        "type": "object",
+        "required": ["name", "origin", "confidence"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "origin": { "$ref": "#/$defs/origin_ref" },
+          "confidence": { "type": "string", "enum": ["CONFIRMED", "INFERRED", "GAP"] },
+          "referenced_tables": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "sql_definition": { "type": "string" }
+        }
+      }
+    },
+    "programmables": {
+      "type": "array",
+      "description": "Stored procedures, functions e triggers observados no codigo ou DDL.",
+      "items": {
+        "type": "object",
+        "required": ["name", "kind", "origin", "confidence"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "kind": { "type": "string", "enum": ["procedure", "function", "trigger"] },
+          "origin": { "$ref": "#/$defs/origin_ref" },
+          "confidence": { "type": "string", "enum": ["CONFIRMED", "INFERRED", "GAP"] },
+          "parameters": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "tables_read": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "tables_written": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "summary": { "type": "string" }
+        }
+      }
+    },
+    "embedded_queries": {
+      "type": "array",
+      "description": "Consultas SQL relevantes embutidas em codigo-fonte, formularios ou repositorios.",
+      "items": {
+        "type": "object",
+        "required": ["id", "origin", "kind", "tables"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "origin": { "$ref": "#/$defs/origin_ref" },
+          "kind": {
+            "type": "string",
+            "enum": ["select", "insert", "update", "delete", "exec", "unknown"]
+          },
+          "tables": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "sql_snippet": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "origin_ref": {
+      "type": "object",
+      "required": ["source", "location"],
+      "additionalProperties": false,
+      "description": "Referencia de origem do artefato de banco no repositorio legado.",
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "sql_ddl",
+            "migration",
+            "orm_model",
+            "source_adapter",
+            "ui_binding",
+            "embedded_sql",
+            "interview"
+          ],
+          "description": "Tipo de fonte estatica onde o objeto de banco foi encontrado."
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Caminho relativo no repositorio (com linha opcional, ex.: db/schema.sql:14)."
+        }
+      }
+    }
+  }
+}

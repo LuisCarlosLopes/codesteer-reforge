@@ -141,8 +141,8 @@ def test_cli_install_without_ide_opens_interactive_list_and_installs_selected(tm
     assert result.exit_code == 0, result.output
     assert "Selecione a(s) IDE(s) para instalação" in result.output
     assert "IDEs selecionadas: Cursor, Codex" in result.output
-    assert (target_project / ".cursor" / "skills" / "reforge-init" / "SKILL.md").is_file()
-    assert (target_project / ".agents" / "skills" / "reforge-init" / "SKILL.md").is_file()
+    assert (target_project / ".cursor" / "skills" / "reforge-orchestrator" / "SKILL.md").is_file()
+    assert (target_project / ".agents" / "skills" / "reforge-orchestrator" / "SKILL.md").is_file()
     assert (target_project / ".codex" / "agents" / "chesterton-sentinel.toml").is_file()
     # IDEs não escolhidas não devem ser criadas.
     assert not (target_project / ".claude").exists()
@@ -171,8 +171,8 @@ def test_cli_install_without_ide_handles_uninstall_and_cancel(tmp_path: Path) ->
     )
     assert uninstall_res.exit_code == 0, uninstall_res.output
     assert "desinstalação" in uninstall_res.output
-    assert not (target_project / ".cursor" / "skills" / "reforge-init").exists()
-    assert (target_project / ".claude" / "skills" / "reforge-init" / "SKILL.md").is_file()
+    assert not (target_project / ".cursor" / "skills" / "reforge-orchestrator").exists()
+    assert (target_project / ".claude" / "skills" / "reforge-orchestrator" / "SKILL.md").is_file()
 
     # Sem input (EOF) deve cancelar com código 130 e orientar uso de --ide.
     cancelled = runner.invoke(

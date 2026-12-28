@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import json
 import os
 import platform
+import re
 import shutil
 import sys
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+import yaml
 
 from adapters.registry import create_default_registry
 from codesteer_reforge import __version__
@@ -23,6 +27,7 @@ from codesteer_reforge.installer import (
     SUPPORTED_IDES,
     VALID_SCOPES,
     discover_canonical_assets,
+    is_managed_generated_file,
     normalize_ide_selection,
 )
 from codesteer_reforge.paths import (
@@ -257,6 +262,39 @@ def _check_adapters() -> DoctorCheck:
         )
 
 
+def _validate_managed_copy_manifest(base_dir: Path) -> list[str]:
+    """Valida o manifesto de cópias gerenciadas gravado no diretório pai (skill_base ou agent_base)."""
+    manifest = base_dir / MANAGED_COPY_MANIFEST_FILENAME
+    if not manifest.exists() and not manifest.is_symlink():
+        return []
+    if manifest.is_symlink() and not manifest.exists():
+        return [f"symlink quebrado no manifesto: {manifest}"]
+    if not manifest.is_file():
+        return [f"manifesto inválido em {manifest}"]
+
+    try:
+        manifest_data = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return [f"manifesto corrompido em {manifest}: {exc}"]
+
+    if not isinstance(manifest_data, dict):
+        return [f"manifesto inválido em {manifest}"]
+    entries = manifest_data.get("entries")
+    if entries is not None and not isinstance(entries, dict):
+        return [f"manifesto inválido em {manifest}: campo 'entries' deve ser objeto"]
+    return []
+
+
+def _parse_markdown_frontmatter(raw_text: str) -> dict[str, Any] | None:
+    """Faz parse opcional de frontmatter YAML em arquivos Markdown gerados para IDEs."""
+    normalized = raw_text.replace("\r\n", "\n").replace("\r", "\n")
+    match = re.match(r"^---\n(.*?)\n---\n", normalized, re.DOTALL)
+    if match is None:
+        return None
+    parsed = yaml.safe_load(match.group(1))
+    return parsed if isinstance(parsed, dict) else {}
+
+
 def _inspect_single_ide(
     ide: str,
     *,
@@ -266,7 +304,7 @@ def _inspect_single_ide(
     expected_agents: list[str],
     explicit_scope: bool,
 ) -> DoctorCheck:
-    """Inspeciona integridade de instalação (symlinks, cópias gerenciadas ou TOML) para uma IDE."""
+    """Inspeciona integridade de instalação (symlinks, cópias gerenciadas e formatos nativos) para uma IDE."""
     skill_base = (
         target_root / (PROJECT_IDE_SKILL_DIRS[ide] if scope == "project" else GLOBAL_IDE_SKILL_DIRS[ide])
     )
@@ -274,8 +312,12 @@ def _inspect_single_ide(
         target_root / (PROJECT_IDE_AGENT_DIRS[ide] if scope == "project" else GLOBAL_IDE_AGENT_DIRS[ide])
     )
 
-    present_skills = 0
     broken_entries: list[str] = []
+    # Valida manifestos de cópia gerenciada (Windows / --copy) nos diretórios pai corretos.
+    broken_entries.extend(_validate_managed_copy_manifest(skill_base))
+    broken_entries.extend(_validate_managed_copy_manifest(agent_base))
+
+    present_skills = 0
     for skill_name in expected_skills:
         dest = skill_base / skill_name
         if dest.is_symlink():
@@ -284,32 +326,79 @@ def _inspect_single_ide(
             else:
                 broken_entries.append(f"symlink quebrado: {dest}")
         elif dest.is_dir() and (dest / "SKILL.md").is_file():
-            manifest = dest / MANAGED_COPY_MANIFEST_FILENAME
-            if manifest.is_file():
-                try:
-                    import json
-
-                    manifest_data = json.loads(manifest.read_text(encoding="utf-8"))
-                    if not isinstance(manifest_data, dict):
-                        broken_entries.append(f"manifesto inválido em {manifest}")
-                        continue
-                except (OSError, ValueError) as exc:
-                    broken_entries.append(f"manifesto corrompido em {manifest}: {exc}")
-                    continue
             present_skills += 1
 
     present_agents = 0
+    present_judge_skills = 0
     for agent_name in expected_agents:
         if ide == "codex":
             dest = agent_base / f"{agent_name}.toml"
-            if dest.is_file():
+            if dest.is_symlink() and not dest.exists():
+                broken_entries.append(f"symlink quebrado: {dest}")
+            elif dest.is_file():
                 try:
                     raw = dest.read_text(encoding="utf-8")
-                    tomllib.loads(raw)
-                    _ = CODEX_MANAGED_HEADER_PREFIX in raw
-                    present_agents += 1
+                    parsed_toml = tomllib.loads(raw)
+                    if (
+                        CODEX_MANAGED_HEADER_PREFIX in raw
+                        and parsed_toml.get("sandbox_mode") != "read-only"
+                    ):
+                        broken_entries.append(f"sandbox_mode='read-only' ausente em {dest}")
+                    else:
+                        present_agents += 1
                 except (OSError, tomllib.TOMLDecodeError) as exc:
                     broken_entries.append(f"TOML inválido em {dest}: {exc}")
+        elif ide == "kiro":
+            dest = agent_base / f"{agent_name}.json"
+            if dest.is_symlink() and not dest.exists():
+                broken_entries.append(f"symlink quebrado: {dest}")
+            elif dest.is_file():
+                try:
+                    parsed_json = json.loads(dest.read_text(encoding="utf-8"))
+                    if (
+                        not isinstance(parsed_json, dict)
+                        or not parsed_json.get("name")
+                        or not parsed_json.get("prompt")
+                    ):
+                        broken_entries.append(f"JSON de agente Kiro incompleto em {dest}")
+                    else:
+                        present_agents += 1
+                except (OSError, ValueError) as exc:
+                    broken_entries.append(f"JSON inválido em {dest}: {exc}")
+        elif ide == "copilot":
+            dest = agent_base / f"{agent_name}.agent.md"
+            if dest.is_symlink():
+                if dest.exists():
+                    present_agents += 1
+                else:
+                    broken_entries.append(f"symlink quebrado: {dest}")
+            elif dest.is_file():
+                try:
+                    dest.read_text(encoding="utf-8")
+                    present_agents += 1
+                except (OSError, UnicodeDecodeError) as exc:
+                    broken_entries.append(f"arquivo .agent.md ilegível em {dest}: {exc}")
+        elif ide == "claude":
+            dest = agent_base / f"{agent_name}.md"
+            if dest.is_symlink():
+                if dest.exists():
+                    present_agents += 1
+                else:
+                    broken_entries.append(f"symlink quebrado: {dest}")
+            elif dest.is_file():
+                try:
+                    raw = dest.read_text(encoding="utf-8")
+                    fm = _parse_markdown_frontmatter(raw)
+                    if is_managed_generated_file(dest, "markdown") and (
+                        fm is None or "disallowedTools" not in fm
+                    ):
+                        broken_entries.append(
+                            f"frontmatter disallowedTools ausente em agente Claude Code {dest}"
+                        )
+                    else:
+                        present_agents += 1
+                except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+                    broken_entries.append(f"frontmatter inválido em {dest}: {exc}")
         else:
             dest = agent_base / f"{agent_name}.md"
             if dest.is_symlink():
@@ -320,11 +409,28 @@ def _inspect_single_ide(
             elif dest.is_file():
                 present_agents += 1
 
-    total_expected = len(expected_skills) + len(expected_agents)
-    total_present = present_skills + present_agents
+        # Antigravity também exige os juízes como skills invocáveis em contexto limpo.
+        if ide == "antigravity":
+            judge_skill_file = skill_base / agent_name / "SKILL.md"
+            if judge_skill_file.is_symlink():
+                if judge_skill_file.exists():
+                    present_judge_skills += 1
+                else:
+                    broken_entries.append(f"symlink quebrado: {judge_skill_file}")
+            elif judge_skill_file.is_file():
+                present_judge_skills += 1
+
+    expected_judge_skills = len(expected_agents) if ide == "antigravity" else 0
+    total_expected = len(expected_skills) + len(expected_agents) + expected_judge_skills
+    total_present = present_skills + present_agents + present_judge_skills
     install_cmd = (
         f"codesteer-reforge install --ide {ide} --scope {scope}"
         + (f" --target {target_root}" if scope == "project" else "")
+    )
+    judge_skill_suffix = (
+        f", {present_judge_skills}/{expected_judge_skills} judge skills"
+        if ide == "antigravity"
+        else ""
     )
 
     if broken_entries:
@@ -344,7 +450,10 @@ def _inspect_single_ide(
             category="ide",
             required=explicit_scope,
             status="ok",
-            summary=f"{ide} ({scope}): completo ({present_skills}/{len(expected_skills)} skills, {present_agents}/{len(expected_agents)} juízes)",
+            summary=(
+                f"{ide} ({scope}): completo ({present_skills}/{len(expected_skills)} skills, "
+                f"{present_agents}/{len(expected_agents)} juízes{judge_skill_suffix})"
+            ),
             detail=f"Skills: {skill_base} | Agentes: {agent_base}",
         )
 
@@ -354,7 +463,10 @@ def _inspect_single_ide(
             category="ide",
             required=True,
             status="fail" if explicit_scope else "warn",
-            summary=f"{ide} ({scope}): instalação parcial ({present_skills}/{len(expected_skills)} skills, {present_agents}/{len(expected_agents)} juízes)",
+            summary=(
+                f"{ide} ({scope}): instalação parcial ({present_skills}/{len(expected_skills)} skills, "
+                f"{present_agents}/{len(expected_agents)} juízes{judge_skill_suffix})"
+            ),
             detail=f"Skills: {skill_base} | Agentes: {agent_base}",
             remediation=install_cmd,
         )

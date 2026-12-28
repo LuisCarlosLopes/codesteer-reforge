@@ -12,7 +12,7 @@ _BEGIN_CONTROL_PATTERN: re.Pattern[str] = re.compile(
     re.IGNORECASE,
 )
 _BEGIN_PROPERTY_PATTERN: re.Pattern[str] = re.compile(
-    r"^\s*BeginProperty\b",
+    r"^\s*BeginProperty\s+([A-Za-z_][A-Za-z0-9_]*)\b",
     re.IGNORECASE,
 )
 _END_PROPERTY_PATTERN: re.Pattern[str] = re.compile(
@@ -31,6 +31,26 @@ _CAPTION_PROPERTY_PATTERN: re.Pattern[str] = re.compile(
 )
 _RECORD_SOURCE_PROPERTY_PATTERN: re.Pattern[str] = re.compile(
     r"^\s*RecordSource\s*=\s*(.+?)\s*$",
+    re.IGNORECASE,
+)
+_DATA_FIELD_PROPERTY_PATTERN: re.Pattern[str] = re.compile(
+    r"^\s*DataField\s*=\s*(.+?)\s*$",
+    re.IGNORECASE,
+)
+_DATA_SOURCE_PROPERTY_PATTERN: re.Pattern[str] = re.compile(
+    r"^\s*DataSource\s*=\s*(.+?)\s*$",
+    re.IGNORECASE,
+)
+_MAX_LENGTH_PROPERTY_PATTERN: re.Pattern[str] = re.compile(
+    r"^\s*MaxLength\s*=\s*(\d+)\s*$",
+    re.IGNORECASE,
+)
+_DATA_FORMAT_PROPERTY_PATTERN: re.Pattern[str] = re.compile(
+    r"^\s*DataFormat\s*=\s*(.+?)\s*$",
+    re.IGNORECASE,
+)
+_FORMAT_INNER_PROPERTY_PATTERN: re.Pattern[str] = re.compile(
+    r"^\s*Format\s*=\s*(.+?)\s*$",
     re.IGNORECASE,
 )
 _FRM_OBJECT_PATTERN: re.Pattern[str] = re.compile(
@@ -81,6 +101,19 @@ _SIMPLE_SQL_OBJECT_PATTERN: re.Pattern[str] = re.compile(
 )
 _SQL_QUERY_HINT_PATTERN: re.Pattern[str] = re.compile(
     r"\b(?:SELECT|FROM|JOIN|INSERT|UPDATE|DELETE|EXEC|EXECUTE)\b",
+    re.IGNORECASE,
+)
+# Literais de string VB6 após desdobramento de concatenações `" ... " & _\n " ... "`.
+_VB6_DOUBLE_QUOTED_LITERAL_PATTERN: re.Pattern[str] = re.compile(
+    r'"((?:""|[^"\n])*)"'
+)
+# Atribuição ADODB.Command.CommandText = "..." (pode conter SQL ou nome de stored procedure).
+_ADODB_COMMAND_TEXT_PATTERN: re.Pattern[str] = re.compile(
+    r"\.\s*CommandText\s*=\s*\"((?:[^\"]|\"\")*)\"",
+    re.IGNORECASE,
+)
+_ADODB_STORED_PROC_HINT_PATTERN: re.Pattern[str] = re.compile(
+    r"\b(?:adCmdStoredProc|ADODB\.Command)\b",
     re.IGNORECASE,
 )
 
@@ -358,23 +391,173 @@ def _extract_sql_references_from_record_source(raw_value: str) -> set[str]:
     return set()
 
 
+def _classify_sql_kind(sql_text: str) -> str:
+    """Classifica o verbo SQL principal de uma consulta embutida VB6."""
+    stripped = sql_text.strip().upper()
+    if stripped.startswith("SELECT"):
+        return "select"
+    if stripped.startswith("INSERT"):
+        return "insert"
+    if stripped.startswith("UPDATE"):
+        return "update"
+    if stripped.startswith("DELETE"):
+        return "delete"
+    if stripped.startswith(("EXEC ", "EXECUTE ")):
+        return "exec"
+    return "unknown"
+
+
+def _unfold_vb6_strings_with_line_map(code: str) -> str:
+    """Une concatenações de literais VB6 preservando quebras para rastreamento aproximado."""
+    # Substitui `" & _\n "` mantendo o literal contínuo na primeira linha e preservando o total de linhas.
+    def _replace_concat(match: re.Match[str]) -> str:
+        matched = match.group(0)
+        if "\n" in matched:
+            return ""
+        return ""
+
+    return _VB6_STRING_CONCAT_PATTERN.sub(_replace_concat, code)
+
+
+def extract_vb6_sql_queries(content: str, relative_path: str) -> dict[str, Any]:
+    """Extrai queries SQL embutidas, tabelas e chamadas ADODB.Command/EXEC de código VB6."""
+    normalized = normalize_vb6_text(content)
+    cleaned = _strip_vb6_comments(normalized)
+    unfolded = _unfold_vb6_strings_with_line_map(cleaned)
+    rel_posix = relative_path.replace("\\", "/")
+
+    queries: list[dict[str, Any]] = []
+    tables: set[str] = set()
+    procedures: set[str] = set()
+    seen_snippets: set[str] = set()
+    has_stored_proc_hint = bool(_ADODB_STORED_PROC_HINT_PATTERN.search(cleaned))
+
+    # 1. Atribuições explícitas de ADODB.Command.CommandText = "...".
+    for cmd_match in _ADODB_COMMAND_TEXT_PATTERN.finditer(unfolded):
+        raw_cmd = cmd_match.group(1).replace('""', '"').strip()
+        if not raw_cmd:
+            continue
+        snippet = " ".join(raw_cmd.split())
+        line_no = unfolded[: cmd_match.start()].count("\n") + 1
+        cmd_tables = sorted(
+            {
+                t
+                for m in _SQL_TABLE_PATTERN.finditer(snippet)
+                if (t := _clean_sql_identifier(m.group(1))) is not None
+            }
+        )
+        cmd_procs = sorted(
+            {
+                p
+                for m in _SQL_EXEC_PATTERN.finditer(snippet)
+                if (p := _clean_sql_identifier(m.group(1))) is not None
+            }
+        )
+        if cmd_tables or cmd_procs:
+            tables.update(cmd_tables)
+            procedures.update(cmd_procs)
+            kind = _classify_sql_kind(snippet)
+            if cmd_procs and kind == "unknown":
+                kind = "exec"
+            dedup = f"{line_no}:{snippet.lower()}"
+            if dedup not in seen_snippets:
+                seen_snippets.add(dedup)
+                queries.append(
+                    {
+                        "id": f"QRY-{len(queries) + 1:03d}",
+                        "origin": {"source": "source_adapter", "location": f"{rel_posix}:{line_no}"},
+                        "kind": kind,
+                        "tables": sorted(set(cmd_tables) | set(cmd_procs)),
+                        "sql_snippet": snippet,
+                    }
+                )
+        elif has_stored_proc_hint and _SIMPLE_SQL_OBJECT_PATTERN.match(snippet):
+            proc_name = _clean_sql_identifier(snippet)
+            if proc_name:
+                procedures.add(proc_name)
+                dedup = f"{line_no}:exec:{proc_name.lower()}"
+                if dedup not in seen_snippets:
+                    seen_snippets.add(dedup)
+                    queries.append(
+                        {
+                            "id": f"QRY-{len(queries) + 1:03d}",
+                            "origin": {"source": "source_adapter", "location": f"{rel_posix}:{line_no}"},
+                            "kind": "exec",
+                            "tables": [proc_name],
+                            "sql_snippet": f"EXEC {proc_name}",
+                        }
+                    )
+
+    # 2. Literais de string contendo comandos SQL ou chamadas EXEC/EXECUTE.
+    for lit_match in _VB6_DOUBLE_QUOTED_LITERAL_PATTERN.finditer(unfolded):
+        raw_literal = lit_match.group(1).replace('""', '"').strip()
+        if not raw_literal or not _SQL_QUERY_HINT_PATTERN.search(raw_literal):
+            continue
+        snippet = " ".join(raw_literal.split())
+        lit_tables = sorted(
+            {
+                t
+                for m in _SQL_TABLE_PATTERN.finditer(snippet)
+                if (t := _clean_sql_identifier(m.group(1))) is not None
+            }
+        )
+        lit_procs = sorted(
+            {
+                p
+                for m in _SQL_EXEC_PATTERN.finditer(snippet)
+                if (p := _clean_sql_identifier(m.group(1))) is not None
+            }
+        )
+        if not lit_tables and not lit_procs:
+            continue
+        tables.update(lit_tables)
+        procedures.update(lit_procs)
+        line_no = unfolded[: lit_match.start()].count("\n") + 1
+        kind = _classify_sql_kind(snippet)
+        if lit_procs and kind == "unknown":
+            kind = "exec"
+        dedup = f"{line_no}:{snippet.lower()}"
+        if dedup not in seen_snippets:
+            seen_snippets.add(dedup)
+            queries.append(
+                {
+                    "id": f"QRY-{len(queries) + 1:03d}",
+                    "origin": {"source": "source_adapter", "location": f"{rel_posix}:{line_no}"},
+                    "kind": kind,
+                    "tables": sorted(set(lit_tables) | set(lit_procs)),
+                    "sql_snippet": snippet,
+                }
+            )
+
+    return {
+        "queries": queries,
+        "tables": sorted(tables),
+        "procedures": sorted(procedures),
+    }
+
+
 def parse_frm_file(content: str, relative_path: str) -> dict[str, Any]:
-    """Extrai árvore de controles, caption, referências .frx, eventos e SQL de um .frm/.ctl VB6."""
+    """Extrai árvore de controles, caption, bindings de dados, referências .frx, eventos e SQL."""
     normalized = normalize_vb6_text(content)
     lines = normalized.splitlines()
 
     form_name = ""
     form_type = ""
     form_caption = ""
-    controls: list[dict[str, str]] = []
+    controls: list[dict[str, Any]] = []
     frx_references: set[str] = set()
     activex_references: list[str] = []
     referenced_tables: set[str] = set()
+    record_sources: dict[str, str] = {}
+    record_source_queries: list[dict[str, Any]] = []
 
-    # Pilha determinística de blocos do cabeçalho visual: ROOT, CONTROL e PROPERTY.
+    # Pilhas sincronizadas do cabeçalho visual: tipo do bloco, controle ativo e propriedade ativa.
     block_stack: list[str] = []
+    control_stack: list[dict[str, Any] | None] = []
+    property_stack: list[str] = []
     started_layout = False
     code_start_index = 0
+    normalized_source_path = relative_path.replace("\\", "/")
 
     for line_idx, line in enumerate(lines):
         if not started_layout:
@@ -393,26 +576,35 @@ def parse_frm_file(content: str, relative_path: str) -> dict[str, Any]:
                 form_type = ctrl_type
                 form_name = ctrl_name
                 block_stack.append("ROOT")
+                control_stack.append(None)
             else:
-                controls.append({"type": ctrl_type, "name": ctrl_name})
+                ctrl_dict: dict[str, Any] = {"type": ctrl_type, "name": ctrl_name}
+                controls.append(ctrl_dict)
                 block_stack.append("CONTROL")
+                control_stack.append(ctrl_dict)
             continue
 
         if not started_layout:
             continue
 
-        if _BEGIN_PROPERTY_PATTERN.match(line):
+        begin_prop_match = _BEGIN_PROPERTY_PATTERN.match(line)
+        if begin_prop_match:
             block_stack.append("PROPERTY")
+            property_stack.append(begin_prop_match.group(1).strip())
             continue
 
         if _END_PROPERTY_PATTERN.match(line):
             if block_stack and block_stack[-1] == "PROPERTY":
                 block_stack.pop()
+            if property_stack:
+                property_stack.pop()
             continue
 
         if _END_BLOCK_PATTERN.match(line):
             if block_stack:
-                block_stack.pop()
+                popped = block_stack.pop()
+                if popped in {"ROOT", "CONTROL"} and control_stack:
+                    control_stack.pop()
             if not block_stack:
                 code_start_index = line_idx + 1
                 break
@@ -424,12 +616,70 @@ def parse_frm_file(content: str, relative_path: str) -> dict[str, Any]:
             if frx_ref:
                 frx_references.add(frx_ref)
 
+        active_ctrl = control_stack[-1] if control_stack else None
+
+        # Captura Format dentro de `BeginProperty DataFormat ... EndProperty`.
+        if (
+            active_ctrl is not None
+            and property_stack
+            and property_stack[-1].lower() == "dataformat"
+        ):
+            fmt_match = _FORMAT_INNER_PROPERTY_PATTERN.match(line)
+            if fmt_match:
+                parsed_fmt = _unquote_vb6_string(fmt_match.group(1)).strip()
+                if parsed_fmt and not _FRX_REFERENCE_PATTERN.search(parsed_fmt):
+                    active_ctrl["data_format"] = parsed_fmt
+            continue
+
         # Extrai RecordSource em controles de acesso a dados (VB.Data, ADODC, etc.).
         record_source_match = _RECORD_SOURCE_PROPERTY_PATTERN.match(line)
         if record_source_match:
-            referenced_tables.update(
-                _extract_sql_references_from_record_source(record_source_match.group(1))
-            )
+            raw_rs = record_source_match.group(1)
+            rs_tables = _extract_sql_references_from_record_source(raw_rs)
+            referenced_tables.update(rs_tables)
+            cleaned_rs = _unquote_vb6_string(raw_rs).strip()
+            if active_ctrl is not None and cleaned_rs:
+                active_ctrl["record_source"] = cleaned_rs
+                record_sources[str(active_ctrl["name"])] = cleaned_rs
+            if cleaned_rs and rs_tables and _SQL_QUERY_HINT_PATTERN.search(cleaned_rs):
+                record_source_queries.append(
+                    {
+                        "id": f"QRY-{len(record_source_queries) + 1:03d}",
+                        "origin": {
+                            "source": "ui_binding",
+                            "location": f"{normalized_source_path}:{line_idx + 1}",
+                        },
+                        "kind": _classify_sql_kind(cleaned_rs),
+                        "tables": sorted(rs_tables),
+                        "sql_snippet": " ".join(cleaned_rs.split()),
+                    }
+                )
+
+        # Captura propriedades de data binding e restrições de tamanho em controles VB6.
+        if active_ctrl is not None and block_stack and block_stack[-1] == "CONTROL":
+            df_match = _DATA_FIELD_PROPERTY_PATTERN.match(line)
+            if df_match:
+                data_field = _unquote_vb6_string(df_match.group(1)).strip()
+                if data_field:
+                    active_ctrl["data_field"] = data_field
+
+            ds_match = _DATA_SOURCE_PROPERTY_PATTERN.match(line)
+            if ds_match:
+                data_source = _unquote_vb6_string(ds_match.group(1)).strip()
+                if data_source:
+                    active_ctrl["data_source"] = data_source
+
+            ml_match = _MAX_LENGTH_PROPERTY_PATTERN.match(line)
+            if ml_match:
+                max_len = int(ml_match.group(1))
+                if max_len > 0:
+                    active_ctrl["max_length"] = max_len
+
+            dfmt_match = _DATA_FORMAT_PROPERTY_PATTERN.match(line)
+            if dfmt_match:
+                raw_fmt = _unquote_vb6_string(dfmt_match.group(1)).strip()
+                if raw_fmt and not _FRX_REFERENCE_PATTERN.search(raw_fmt):
+                    active_ctrl["data_format"] = raw_fmt
 
         # Captura o Caption apenas do formulário raiz (ignora Caption de controles filhos).
         if block_stack == ["ROOT"] and not form_caption:
@@ -456,7 +706,56 @@ def parse_frm_file(content: str, relative_path: str) -> dict[str, Any]:
     )
     referenced_tables.update(_extract_sql_references_from_text(cleaned_code))
 
-    normalized_source_path = relative_path.replace("\\", "/")
+    # Extrai queries estruturadas da seção de código preservando deslocamento de linha real do .frm.
+    code_sql_info = extract_vb6_sql_queries(code_section, normalized_source_path)
+    embedded_queries: list[dict[str, Any]] = list(record_source_queries)
+    for qry in code_sql_info["queries"]:
+        loc = qry["origin"]["location"]
+        if ":" in loc:
+            path_part, line_part = loc.rsplit(":", 1)
+            if line_part.isdigit():
+                qry = {
+                    **qry,
+                    "origin": {
+                        "source": "source_adapter",
+                        "location": f"{path_part}:{int(line_part) + code_start_index}",
+                    },
+                }
+        embedded_queries.append(qry)
+
+    # Resolve tabela associada para cada controle que declara DataField/MaxLength/DataFormat.
+    rs_table_by_ctrl: dict[str, str] = {}
+    for ctrl_name_key, rs_val in record_sources.items():
+        rs_tabs = sorted(_extract_sql_references_from_record_source(rs_val))
+        if rs_tabs:
+            rs_table_by_ctrl[ctrl_name_key.lower()] = rs_tabs[0]
+
+    default_form_table = ""
+    if len(rs_table_by_ctrl) == 1:
+        default_form_table = next(iter(rs_table_by_ctrl.values()))
+    elif len(referenced_tables) == 1:
+        default_form_table = next(iter(referenced_tables))
+
+    data_bindings: list[dict[str, Any]] = []
+    for ctrl in controls:
+        if not ctrl.get("data_field"):
+            continue
+        ds_name = str(ctrl.get("data_source") or "").strip()
+        resolved_table = rs_table_by_ctrl.get(ds_name.lower(), "") if ds_name else default_form_table
+        if not resolved_table and default_form_table:
+            resolved_table = default_form_table
+        data_bindings.append(
+            {
+                "control_name": ctrl["name"],
+                "control_type": ctrl["type"],
+                "data_field": ctrl["data_field"],
+                "max_length": ctrl.get("max_length"),
+                "data_format": ctrl.get("data_format"),
+                "data_source": ds_name or None,
+                "table": resolved_table or None,
+            }
+        )
+
     fallback_title = form_name or Path(normalized_source_path).stem or normalized_source_path
     title = form_caption or fallback_title
 
@@ -467,6 +766,10 @@ def parse_frm_file(content: str, relative_path: str) -> dict[str, Any]:
         "source_path": normalized_source_path,
         "component_count": len(controls),
         "controls": controls,
+        "data_bindings": data_bindings,
+        "record_sources": record_sources,
+        "embedded_queries": embedded_queries,
+        "procedures": code_sql_info["procedures"],
         "frx_references": sorted(frx_references),
         "activex_references": activex_references,
         "event_handlers": event_handlers,

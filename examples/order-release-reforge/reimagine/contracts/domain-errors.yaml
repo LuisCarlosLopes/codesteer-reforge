@@ -1,0 +1,37 @@
+version: 1
+project: legacy-b2b-erp
+errors:
+  - code: ERR_UNAUTHORIZED
+    http_status: 401
+    rule_ids: []
+    description: "Token JWT BearerAuth ausente, expirado ou invalido."
+
+  - code: ERR_MANAGER_APPROVAL_REQUIRED
+    http_status: 403
+    rule_ids: ["BR-001"]
+    description: "Pedido com net_total acima do available_credit do cliente exige usuario com papel MANAGER."
+
+  - code: ERR_FINANCIAL_OVERRIDE_REQUIRED
+    http_status: 422
+    rule_ids: ["BR-002"]
+    description: "Cliente com titulo vencido ha mais de 15 dias exige financial_override_reason com ao menos 10 caracteres."
+
+  - code: ERR_REJECTION_REASON_REQUIRED
+    http_status: 422
+    rule_ids: ["BR-001", "BR-002"]
+    description: "Rejeicao de pedido exige rejection_reason explicito com ao menos 10 caracteres."
+
+  - code: ERR_INVALID_ORDER_STATE
+    http_status: 409
+    rule_ids: ["BR-001", "BR-002"]
+    description: "Operacao permitida apenas quando order.status == PENDING_RELEASE."
+
+  - code: ERR_INVALID_DISCOUNT_RANGE
+    http_status: 422
+    rule_ids: ["SH-001"]
+    description: "Percentual de desconto comercial deve estar entre 0.00 e 40.00."
+
+  - code: ERR_OPTIMISTIC_LOCK_CONFLICT
+    http_status: 409
+    rule_ids: ["BR-001", "BR-002"]
+    description: "Versao do pedido informada em expected_version esta obsoleta; recarregue o pedido antes de repetir o comando."

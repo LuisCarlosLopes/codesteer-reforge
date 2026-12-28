@@ -13,7 +13,7 @@ from scripts.klm_calc import KlmReport, evaluate_klm_budget
 from scripts.ledger_check import LedgerCheckReport, check_reforge_dir
 from scripts.prototype_check import PrototypeCheckReport, check_prototype
 
-# Códigos do ledger_check que configuram violações diretas de domínio/paridade do Chesterton Sentinel.
+# Códigos do ledger_check que configuram violações diretas de domínio/dados/paridade do Chesterton Sentinel.
 CHESTERTON_LEDGER_CODES: frozenset[str] = frozenset(
     {
         "MISSING_UX_ALLOCATION",
@@ -35,6 +35,24 @@ CHESTERTON_LEDGER_CODES: frozenset[str] = frozenset(
         "MISSING_PARITY_COVERAGE",
         "RETIRED_IN_UX",
         "ORPHAN_UX_RULE",
+        # Invariantes 6, 7 e 8 (fidelidade de banco de dados, integridade referencial e fechamento de slices).
+        "UNMAPPED_LEGACY_COLUMN",
+        "UNAPPROVED_DATA_RETIREMENT",
+        "DATA_PRECISION_LOSS",
+        "INVALID_LINEAGE_TARGET",
+        "INVALID_MODEL_COLUMN_REF",
+        "ORPHAN_FOREIGN_KEY",
+        "ORPHAN_VIEW_SOURCE",
+        "MISSING_FOUNDATION_SLICE",
+        "SLICE_DEPENDENCY_INVALID",
+        "SLICE_DEPENDENCY_CYCLE",
+        "RULE_UNASSIGNED_TO_SLICE",
+        "RETIRED_RULE_IN_SLICE",
+        "WORKSPACE_UNASSIGNED_TO_SLICE",
+        "TABLE_UNASSIGNED_TO_SLICE",
+        "ORPHAN_STATE_IN_MACHINE",
+        "MISSING_FEATURE_FILE",
+        "MISSING_FEATURE_SCENARIO",
     }
 )
 
@@ -58,7 +76,7 @@ INVALID_STATE_GUARDS: frozenset[str] = frozenset(
     }
 )
 
-# Atalhos reservados do navegador que exigem mitigação explícita (preventDefault / beforeunload).
+# Atalhos reservados do navegador que exigem mitigação explícita quando declarados como opt-in.
 RESERVED_BROWSER_SHORTCUTS: frozenset[str] = frozenset(
     {
         "f2",
@@ -167,7 +185,7 @@ def _run_chesterton_preaudit(
     """Executa a pré-auditoria determinística equivalente ao juiz chesterton-sentinel."""
     findings: list[str] = []
 
-    # 1. Herda violações críticas de fechamento/GAP/DIV-* detectadas pelo ledger_check.
+    # 1. Herda violações críticas de fechamento/GAP/DIV-*/dados/slices detectadas pelo ledger_check.
     for issue in ledger_report.errors:
         if issue.code in CHESTERTON_LEDGER_CODES:
             findings.append(f"[{issue.code}] {issue.message}")
@@ -196,13 +214,13 @@ def _run_chesterton_preaudit(
     return findings
 
 
-def _run_ux_ergonomics_preaudit(
+def _run_ux_quality_preaudit(
     ux_data: dict[str, Any] | None,
     klm_report: KlmReport | None,
     klm_error: str | None,
     prototype_report: PrototypeCheckReport | None = None,
 ) -> list[str]:
-    """Executa a pré-auditoria determinística equivalente ao juiz ux-ergonomics-judge."""
+    """Executa a pré-auditoria determinística equivalente ao juiz ux-quality-judge."""
     findings: list[str] = []
 
     if klm_error is not None:
@@ -220,29 +238,27 @@ def _run_ux_ergonomics_preaudit(
                     f"[SCREEN_SWITCH_REGRESSION] {task.task_id}: trocas de tela aumentaram "
                     f"({task.legacy_screen_switches} -> {task.target_screen_switches})."
                 )
-            if task.target_homing > task.legacy_homing:
-                findings.append(
-                    f"[HOMING_REGRESSION] {task.task_id}: alternância teclado↔mouse (H) aumentou "
-                    f"({task.legacy_homing} -> {task.target_homing})."
-                )
 
     if ux_data is not None:
+        root_profile = str(ux_data.get("ux_profile") or "modern-saas").strip().lower()
         for workspace in ux_data.get("workspaces") or []:
             if not isinstance(workspace, dict):
                 continue
             ws_id = str(workspace.get("id", "?"))
-            surface_mode = str(workspace.get("surface_mode") or "operate").strip().lower()
+            ws_profile = str(workspace.get("ux_profile") or root_profile).strip().lower()
 
             density_modes = [
                 str(mode).strip().lower()
                 for mode in (workspace.get("density_modes") or [])
             ]
-            if surface_mode == "operate" and "compact" not in density_modes:
+            # Em v2, densidade compact só é exigida quando o perfil opta por dense-operations.
+            if ws_profile == "dense-operations" and "compact" not in density_modes:
                 findings.append(
                     f"[MISSING_COMPACT_DENSITY] {ws_id}: modo de densidade 'compact' ausente "
-                    f"em density_modes ({density_modes})."
+                    f"em workspace com perfil 'dense-operations' ({density_modes})."
                 )
 
+            # Atalhos são opt-in, mas se o usuário/spec declarar um atalho reservado do browser, exige mitigação real.
             for shortcut in workspace.get("keyboard_shortcuts") or []:
                 if not isinstance(shortcut, dict):
                     continue
@@ -280,7 +296,12 @@ def evaluate_case(case_dir: Path) -> EvalCaseResult:
 
     case_id = str(meta.get("case_id") or resolved_case.name)
     expected_verdict = str(meta.get("expected_verdict", "PASS")).strip().upper()
-    expected_detectors = [str(d) for d in (meta.get("expected_detectors") or [])]
+    raw_expected_detectors = [str(d) for d in (meta.get("expected_detectors") or [])]
+    # Normaliza alias legado ux-ergonomics-judge -> ux-quality-judge para retrocompatibilidade.
+    expected_detectors = [
+        "ux-quality-judge" if d == "ux-ergonomics-judge" else d
+        for d in raw_expected_detectors
+    ]
     description = str(meta.get("description") or "")
 
     findings_by_detector: dict[str, list[str]] = {
@@ -288,17 +309,17 @@ def evaluate_case(case_dir: Path) -> EvalCaseResult:
         "klm_calc": [],
         "prototype_check": [],
         "chesterton-sentinel": [],
-        "ux-ergonomics-judge": [],
+        "ux-quality-judge": [],
     }
 
-    # Detector 1: ledger_check (schemas + 5 invariantes de fechamento).
+    # Detector 1: ledger_check (schemas + 8 invariantes de fechamento).
     ledger_report = check_reforge_dir(resolved_case, phase="all")
     if not ledger_report.passed:
         findings_by_detector["ledger_check"] = [
             f"[{issue.code}] {issue.file}: {issue.message}" for issue in ledger_report.errors
         ]
 
-    # Detector 2: klm_calc (regressão de tempo em klm-budget.yaml).
+    # Detector 2: klm_calc (regressão de tempo/trocas de tela em klm-budget.yaml).
     klm_path = resolved_case / "reimagine" / "klm-budget.yaml"
     klm_report: KlmReport | None = None
     klm_error: str | None = None
@@ -339,8 +360,8 @@ def evaluate_case(case_dir: Path) -> EvalCaseResult:
         ledger_report=ledger_report,
     )
 
-    # Detector 5: ux-ergonomics-judge (pré-auditoria determinística).
-    findings_by_detector["ux-ergonomics-judge"] = _run_ux_ergonomics_preaudit(
+    # Detector 5: ux-quality-judge (pré-auditoria determinística).
+    findings_by_detector["ux-quality-judge"] = _run_ux_quality_preaudit(
         ux_data=ux_data,
         klm_report=klm_report,
         klm_error=klm_error,

@@ -10,7 +10,12 @@ from pathlib import Path
 import pytest
 
 from scripts import trace
-from tests.conftest import EXAMPLE_ORDER_RELEASE_DIR, compute_sha256, read_yaml_file, write_yaml_file
+from tests.conftest import (
+    EXAMPLE_ORDER_RELEASE_DIR,
+    compute_sha256,
+    read_yaml_file,
+    write_yaml_file,
+)
 
 
 def _read_trace_events(reforge_dir: Path) -> list[dict]:
@@ -25,6 +30,8 @@ def _copy_example_artifacts_into(reforge_dir: Path) -> None:
     """Copia os artefatos válidos do exemplo de referência para um diretório .reforge."""
     for subdir in ("discovery", "reimagine", "prototype", "verification", "handoff"):
         src = EXAMPLE_ORDER_RELEASE_DIR / subdir
+        if not src.is_dir():
+            continue
         dst = reforge_dir / subdir
         if dst.exists():
             shutil.rmtree(dst)
@@ -269,30 +276,129 @@ def test_gate_3_blocks_without_slice_id_or_without_gate_2(tmp_path: Path) -> Non
         )
 
 
-def test_advance_to_completed_blocks_without_approved_slice_in_gate_3(tmp_path: Path) -> None:
-    """Impede avanço para completed quando nenhuma fatia foi aprovada no Gate 3."""
+def test_advance_to_completed_succeeds_after_gate_2_without_gate_3(tmp_path: Path) -> None:
+    """No modelo v2 (2 Gates HITL), completed exige Gate 2 aprovado e ledger válido, sem exigir Gate 3."""
     repo_dir = tmp_path / "repo"
     repo_dir.mkdir()
     reforge_dir = repo_dir / ".reforge"
     trace.initialize_state(reforge_dir, "repo", repo_dir, "default_atlas", False)
     _copy_example_artifacts_into(reforge_dir)
 
-    trace.record_gate_approval(reforge_dir, gate="gate_2", approved_by="reviewer")
-
-    with pytest.raises(ValueError, match="Gate 3"):
+    # Sem Gate 2 aprovado, completed ainda bloqueia.
+    with pytest.raises(ValueError, match="Gate 2"):
         trace.advance_phase(reforge_dir, "completed")
 
-    # Mesmo uma rejeição de fatia no Gate 3 não libera completed.
-    trace.record_gate_approval(
+    # Após Gate 2 aprovado, completed passa diretamente sem necessidade de Gate 3.
+    state = trace.record_gate_approval(reforge_dir, gate="gate_2", approved_by="reviewer")
+    assert state["gates"]["gate_2"]["status"] == "approved"
+
+    completed_state = trace.advance_phase(reforge_dir, "completed")
+    assert completed_state["current_phase"] == "completed"
+    assert completed_state["gates"]["gate_3"]["status"] == "pending"
+
+
+def test_gate_1_validates_discovery_ledger_and_auto_advances_to_reimagine(tmp_path: Path) -> None:
+    """Gate 1 executa ledger_check(discovery) e avança automaticamente para reimagine."""
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    reforge_dir = repo_dir / ".reforge"
+    trace.initialize_state(reforge_dir, "repo", repo_dir, "default_atlas", False)
+    _copy_example_artifacts_into(reforge_dir)
+
+    # Quebra rule-ledger.yaml duplicando regra -> Gate 1 deve bloquear via ledger_check.
+    ledger_path = reforge_dir / "discovery" / "rule-ledger.yaml"
+    ledger = read_yaml_file(ledger_path)
+    original_rules = list(ledger["rules"])
+    ledger["rules"].append(dict(original_rules[0]))
+    write_yaml_file(ledger_path, ledger)
+
+    with pytest.raises(ValueError, match="DUPLICATE_RULE_ID"):
+        trace.record_gate_approval(reforge_dir, gate="gate_1", approved_by="reviewer")
+
+    # Restaura ledger válido e verifica auto-advance de init/discovery -> reimagine.
+    ledger["rules"] = original_rules
+    write_yaml_file(ledger_path, ledger)
+
+    state = trace.record_gate_approval(reforge_dir, gate="gate_1", approved_by="reviewer")
+    assert state["gates"]["gate_1"]["status"] == "approved"
+    assert state["current_phase"] == "reimagine"
+
+    # Aprovar Gate 2 em reimagine/verification avança automaticamente para handoff.
+    state = trace.record_gate_approval(reforge_dir, gate="gate_2", approved_by="reviewer")
+    assert state["gates"]["gate_2"]["status"] == "approved"
+    assert state["current_phase"] == "handoff"
+
+
+def test_gate_auto_advance_can_be_disabled(tmp_path: Path) -> None:
+    """Quando auto_advance=False, record_gate_approval preserva a fase atual."""
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    reforge_dir = repo_dir / ".reforge"
+    trace.initialize_state(reforge_dir, "repo", repo_dir, "default_atlas", False)
+    trace.advance_phase(reforge_dir, "discovery")
+    _copy_example_artifacts_into(reforge_dir)
+
+    state = trace.record_gate_approval(
         reforge_dir,
-        gate="gate_3",
-        approved_by="qa.lead",
-        approved=False,
-        slice_id="001-order-release",
-        notes="Falhou cenário de margem",
+        gate="gate_1",
+        approved_by="reviewer",
+        auto_advance=False,
     )
-    with pytest.raises(ValueError, match="Gate 3"):
-        trace.advance_phase(reforge_dir, "completed")
+    assert state["gates"]["gate_1"]["status"] == "approved"
+    assert state["current_phase"] == "discovery"
+
+
+def test_record_judgement_persists_validates_verdict_and_blocks_gate_2(tmp_path: Path) -> None:
+    """Valida record_judgement para juízes read-only, trace.jsonl e bloqueio em ux-quality-judgement.md."""
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    reforge_dir = repo_dir / ".reforge"
+    trace.initialize_state(reforge_dir, "repo", repo_dir, "default_atlas", False)
+    _copy_example_artifacts_into(reforge_dir)
+
+    # Persiste parecer PASS do ux-quality-judge -> verification/ux-judgement.md.
+    pass_result = trace.record_judgement(
+        reforge_dir,
+        judge="ux-quality-judge",
+        content="# UX Quality Judge\n\n- **Veredito Final:** `PASS`\n",
+    )
+    assert pass_result["judge"] == "ux-quality-judge"
+    assert pass_result["verdict"] == "PASS"
+    assert pass_result["blocked"] is False
+    assert Path(pass_result["path"]).name == "ux-judgement.md"
+
+    # Persiste parecer BLOCK do chesterton-sentinel -> bloqueia Gate 2.
+    block_result = trace.record_judgement(
+        reforge_dir,
+        judge="chesterton-sentinel",
+        content="# Chesterton Sentinel\n\n- **Veredito Final:** `BLOCK`\n",
+    )
+    assert block_result["verdict"] == "BLOCK"
+    assert block_result["blocked"] is True
+    with pytest.raises(ValueError, match="Veredito BLOCK detectado"):
+        trace.record_gate_approval(reforge_dir, gate="gate_2", approved_by="reviewer")
+
+    # Restaura chesterton para PASS e valida que ux-quality-judgement.md com BLOCK também bloqueia.
+    trace.record_judgement(
+        reforge_dir,
+        judge="chesterton-sentinel",
+        content="# Chesterton Sentinel\n\n- **Veredito Final:** `PASS`\n",
+    )
+    (reforge_dir / "verification" / "ux-quality-judgement.md").write_text(
+        "# UX Quality\n\n- **Veredito Final:** `BLOCK`\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="ux-quality-judgement.md"):
+        trace.record_gate_approval(reforge_dir, gate="gate_2", approved_by="reviewer")
+
+    # Rejeita parecer sem veredito ou juiz desconhecido.
+    with pytest.raises(ValueError, match="veredito válido"):
+        trace.record_judgement(reforge_dir, judge="chesterton-sentinel", content="# Sem veredito")
+    with pytest.raises(ValueError, match="Juiz inválido"):
+        trace.record_judgement(reforge_dir, judge="unknown-judge", content="Veredito: PASS")
+
+    events = _read_trace_events(reforge_dir)
+    assert any(ev["event_type"] == "judgement_recorded" for ev in events)
 
 
 def test_trace_standalone_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

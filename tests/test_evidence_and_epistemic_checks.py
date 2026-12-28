@@ -6,8 +6,6 @@ import json
 import shutil
 from pathlib import Path
 
-import pytest
-import yaml
 from typer.testing import CliRunner
 
 from codesteer_reforge.cli import app
@@ -314,3 +312,76 @@ def test_compute_evidence_id_is_deterministic() -> None:
     )
     assert ev1 == ev2
     assert ev1.startswith("ev_") and len(ev1) == 19
+
+
+def test_inspect_data_view_and_budget_pagination(tmp_path: Path) -> None:
+    """Valida inspect --view data (tables, views, programmables), contagem em summary e corte por budget_bytes."""
+    reforge_dir = _clone_example(tmp_path, "data-view-case")
+
+    # Adiciona uma view e tabelas sintéticas extras ao data-catalog.yaml para exercitar paginação.
+    catalog_path = reforge_dir / "discovery" / "data-catalog.yaml"
+    catalog = read_yaml_file(catalog_path)
+    catalog["views"] = [
+        {
+            "name": "vw_pedidos_pendentes",
+            "origin": {"source": "sql_ddl", "location": "db/views/vw_pedidos_pendentes.sql:1"},
+            "confidence": "CONFIRMED",
+            "referenced_tables": ["ped_cab", "cli_cad"],
+        }
+    ]
+    base_table = dict(catalog["tables"][0])
+    for idx in range(1, 10):
+        extra = dict(base_table)
+        extra["name"] = f"tbl_historico_auditoria_{idx:02d}"
+        extra["origin"] = {
+            "source": "sql_ddl",
+            "location": f"db/schema/010_audit_{idx:02d}.sql:10",
+        }
+        catalog["tables"].append(extra)
+    write_yaml_file(catalog_path, catalog)
+
+    # Summary deve refletir data_tables_total exato (5 originais + 9 extras = 14) e listar 'data'.
+    summary = inspect_reforge_view(reforge_dir, view="summary")
+    assert summary["counts"]["data_tables_total"] == 14
+    assert "data" in summary["available_views"]
+
+    # Visão completa sem truncamento combina tables, views e programmables.
+    full = inspect_reforge_view(reforge_dir, view="data", offset=0, limit=50)
+    assert full["view"] == "data"
+    assert full["catalog_exists"] is True
+    assert full["delivery"]["total_items"] == 16  # 14 tables + 1 view + 1 function
+    kinds = {item["kind"] for item in full["items"]}
+    assert {"table", "view", "function"} <= kinds
+    first_table = next(item for item in full["items"] if item["name"] == "usr_acesso")
+    assert first_table["kind"] == "table"
+    assert first_table["column_count"] == 5
+    assert first_table["confidence"] == "CONFIRMED"
+    assert first_table["origin"]["source"] == "sql_ddl"
+
+    # Respeita teto restrito de budget_bytes e pagina sem duplicação.
+    page1 = inspect_reforge_view(reforge_dir, view="data", offset=0, limit=50, budget_bytes=1200)
+    d1 = page1["delivery"]
+    assert d1["total_items"] == 16
+    assert d1["truncated"] is True
+    assert d1["has_more"] is True
+    assert 1 <= d1["returned_items"] < 16
+    assert d1["returned_bytes"] <= 1200
+    assert d1["next_offset"] == d1["returned_items"]
+
+    page2 = inspect_reforge_view(
+        reforge_dir,
+        view="data",
+        offset=d1["next_offset"],
+        limit=50,
+        budget_bytes=1200,
+    )
+    names_p1 = {item["name"] for item in page1["items"]}
+    names_p2 = {item["name"] for item in page2["items"]}
+    assert names_p1.isdisjoint(names_p2)
+
+    # CLI Typer --view data funciona end-to-end.
+    cli_res = runner.invoke(app, ["inspect", str(reforge_dir), "--view", "data", "--json"])
+    assert cli_res.exit_code == 0, cli_res.stdout
+    cli_payload = json.loads(cli_res.stdout)
+    assert cli_payload["view"] == "data"
+    assert cli_payload["delivery"]["total_items"] == 16

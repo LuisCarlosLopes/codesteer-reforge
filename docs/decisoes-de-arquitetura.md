@@ -28,7 +28,7 @@ Registro das decisões estruturantes que governam o desenho e a implementação 
 ---
 
 ## ADR-003 — Handoff Agnóstico de Harness via Dossiês Universais de *Thin Slices*
-- **Status:** Aceito (Revisado para desacoplamento total de harness)
+- **Status:** Aceito (Evoluído pela ADR-010 para Full-Application Blueprint + Ordered Slices Bundle *Zero-Pause*)
 - **Contexto:** Equipes e desenvolvedores utilizam diferentes harnesses de codificação agêntica, IDEs (Claude Code, Cursor, Codex, Antigravity, Copilot, Kiro), frameworks *spec-driven* ou fluxos tradicionais de engenharia. Vincular a saída do Reforge exclusivamente a um harness específico limitaria a adoção e criaria acoplamento desnecessário; por outro lado, embutir um loop completo de implementação dentro do Reforge geraria duplicação de responsabilidades.
 - **Decisão:** O Reforge encerra sua responsabilidade na entrega de dossiês autossuficientes e agnósticos de *Thin Slices* via `codesteer-reforge export` (`constitution.md`, `adrs/`, `slices/<slug>/HANDOFF.md`, `manifest.yaml`, `prd.md`, `spec.md`, `architecture.md`, `workspace-spec.md`, `prototype/index.html`, `contracts/`, `acceptance.feature`, `characterization-cases.yaml`). O layout padrão é `generic` (`reforge-handoff/slices/<slug>/`), com suporte configurável a `--output-dir` e ao layout opcional `--format memory-bank` para projetos que adotem a convenção `.memory-bank/`.
 - **Alternativas descartadas:**
@@ -39,7 +39,7 @@ Registro das decisões estruturantes que governam o desenho e a implementação 
 ---
 
 ## ADR-004 — Reengenharia de UX via Event Storming + OOUX + Postura Soberana + KLM-GOMS
-- **Status:** Aceito
+- **Status:** Aceito (Substituído/Evoluído pela ADR-010 para *Modern Task-First UX*, atalhos *opt-in* e *UI Foundation Kit*)
 - **Contexto:** Traduzir telas antigas 1:1 perpetua fragmentação ("10 telas para fazer 1 tarefa"), *Smart UI* e baixa produtividade. Por outro lado, redesenhar "bonito" sem critério operacional destrói a velocidade de *power users* acostumados a teclado e alta densidade.
 - **Decisão:** Toda modernização de UI passa obrigatoriamente por:
   1. *Event Storming* leve (`flow-synthesizer`) para descobrir *Read Models* de decisão;
@@ -52,7 +52,7 @@ Registro das decisões estruturantes que governam o desenho e a implementação 
 ---
 
 ## ADR-005 — Oráculo por *Outcome Parity*, *Intended Divergence Registry* e Fechamento via `ledger_check.py`
-- **Status:** Aceito
+- **Status:** Aceito (Evoluído pela ADR-010 para 8 Invariantes com linhagem 100% de dados, integridade de FKs, fatias e juízes 100% read-only via `record-judgement`)
 - **Contexto:** Quando 10 telas viram 1 workspace e processos evoluem, testes visuais 1:1 de tela quebram por definição e geram falsos positivos.
 - **Decisão:** Adotar **Outcome & Invariant Parity** na camada de domínio e estados, combinada com:
   - 5 vereditos de curadoria (`PRESERVE`, `EVOLVE`, `AUTOMATE`, `ABSORB_SHADOW`, `RETIRE`);
@@ -96,7 +96,7 @@ Registro das decisões estruturantes que governam o desenho e a implementação 
 ---
 
 ## ADR-009 — Sistema Visual (`DESIGN.md`), Modos de Superfície, `prototype_check.py` e Integração Opcional com Impeccable
-- **Status:** Aceito
+- **Status:** Aceito (Evoluído pela ADR-010 com *UI Foundation Kit*, bloqueio `PROTO_VISIBLE_SPEC_SLOP`, rastreabilidade `data-reforge-*` e `ux-quality-judge`)
 - **Contexto:** O Reforge já cobre com alto rigor arquitetura de fluxo (*Event Storming*), consolidação `N → M` (OOUX/ORCA), Postura Soberana, orçamento KLM-GOMS e paridade de regras. Contudo, sem um contrato visual explícito (`DESIGN.md`), sem distinção de modo de superfície (*Operate* vs. *Read*/*Persuade*/*Experience*) e sem auditoria determinística do HTML/CSS do protótipo, os protótipos gerados ficam sujeitos a inconsistência visual (*AI slop*), violações silenciosas de contraste WCAG e falta de especificação visual portátil no handoff para a nova stack. Por outro lado, acoplar obrigatoriamente uma ferramenta externa como o `pbakaus/impeccable` (Node/`npx` + engine Rust) violaria a portabilidade Python pura (`P8`), ambientes offline/corporativos e a imutabilidade da raiz do projeto legado (`P3`).
 - **Decisão:** Adotar uma **arquitetura híbrida plugável** no mesmo padrão do CodeSteer Atlas (`ADR-001` / `ADR-008`):
   1. **Núcleo visual e determinístico próprio (100% Python, offline, zero dependência nova):**
@@ -111,3 +111,26 @@ Registro das decisões estruturantes que governam o desenho e a implementação 
   - Tornar `pbakaus/impeccable` dependência obrigatória do Reforge (quebraria instalação Python pura, ambientes air-gapped e `P3`/`P8`);
   - Reimplementar integralmente o engine Rust de 63 regras + renderização headless/extensão de browser do Impeccable dentro do Reforge (alto custo de manutenção fora do core de domínio/UX/paridade).
 - **Consequências:** Todo dossiê passa a ter piso visual e de acessibilidade garantido deterministicamente em qualquer máquina Linux/Windows/macOS (calibrado em `evals/cases/05-planted-prototype-slop-and-accessibility-defect/`), exporta `DESIGN.md` pronto para qualquer harness ou equipe na nova stack, e permite somar o detector e o vocabulário de refinamento do Impeccable quando o time optar por tê-lo instalado.
+
+---
+
+## ADR-010 — Reforge v2: Modern Task-First UX, Linhagem 100% de Banco de Dados, Handoff Full-Application *Zero-Pause*, Topologia 6+2 e Portabilidade Multi-IDE
+- **Status:** Aceito
+- **Contexto:** O uso prático da arquitetura v1 revelou cinco gargalos estruturais em projetos reais:
+  1. **Excesso de dogmatismo *keyboard-first* e *Spec Slop* na UI:** impor atalhos artificiais (`j`/`k`, `F2`, interceptação de `Ctrl+F`) e expor códigos internos (`BR-*`, `SH-*`, `KLM:`, `snake_case`) no protótipo degradava a avaliação humana no Gate 2 e gerava protótipos com aparência de rascunho técnico.
+  2. **Risco de perda silenciosa de dados:** descrever o modelo alvo apenas em Markdown livre (`target-data-model.md`) impedia validar deterministicamente cobertura coluna-a-coluna (`As-Is → To-Be`), preservação de precisão decimal e integridade referencial de FKs/índices.
+  3. **Fricção e fragmentação no handoff:** o loop serial bloqueante de `Gate 3` por fatia e a duplicação inline de YAML/OpenAPI/Gherkin dentro de `SLICE.md`/`spec.md` interrompiam harnesses agênticos e consumiam janela de contexto sem entregar o *Blueprint Global* da aplicação de uma só vez.
+  4. **Sobrecarga de coordenação com 12 skills e juízes que escreviam em disco:** 12 skills fragmentavam fases coesas em múltiplos handoffs repetitivos, enquanto permitir escrita direta pelos juízes enfraquecia a garantia de isolamento *read-only* entre IDEs.
+  5. **Diferenças reais de formato entre IDEs/harnesses:** cada IDE exige uma convenção nativa para restringir ferramentas de escrita em subagentes (Claude Code `disallowedTools`, Codex `sandbox_mode = "read-only"`, Copilot `.agent.md`, Kiro `.json` com `tools: ["read"]`, Antigravity com skills invocáveis em contexto limpo).
+- **Decisão:** Evoluir o framework para o **CodeSteer Reforge v2** sobre cinco pilares determinísticos integrados:
+  1. ***Modern Task-First UX* e *UI Foundation Kit*:** substituir a obrigatoriedade de Postura Soberana *keyboard-first* por perfis UX (`modern-saas`, `executive-clean`, `guided-workflow`, `dense-operations`), atalhos de teclado 100% *opt-in* (`PROTO_UNREQUESTED_BROWSER_HIJACK`), scaffolding offline multi-view em `codesteer_reforge/ui_kit/` (`scaffold-prototype` + `preview` em `127.0.0.1`), rastreabilidade silenciosa via `data-reforge-*`, widget recolhido `[data-reforge-inspector]` (`Reforge Preview Tools`), bloqueio `PROTO_VISIBLE_SPEC_SLOP` e substituição do juiz de UX por `ux-quality-judge`.
+  2. **Fidelidade 100% de Banco de Dados:** introduzir `scripts/data_extractor.py` (`extract-data`), método opcional `extract_data_inventory(...)` + `LegacyDataInventory` nos `SourceAdapter`s (capturando DDL `.sql`, migrations, Prisma/SQLAlchemy/Django/TypeORM, VB6 `DataField`/`MaxLength` e Delphi `TField`/`extract_sql_fragments`), schemas `data-catalog.schema.json` e `target-data-model.schema.json`, e geração determinística de `blueprint/database/schema.sql`, `data-dictionary.md` e `data-lineage.md`.
+  3. **Fechamento em 8 Invariantes (`ledger_check.py`) e Juízes 100% Read-Only:** expandir o validador determinístico para incluir linhagem coluna-a-coluna As-Is→To-Be (com detecção de `DATA_PRECISION_LOSS`), integridade referencial de FKs/índices/views, cobertura 100% das fatias em `thin-slices.schema.json` (`000-foundation..NNN`) e existência física dos arquivos e cenários `Scenario:` em `.feature`. Os 2 juízes (`chesterton-sentinel` e `ux-quality-judge`) tornam-se estritamente *read-only* e têm seus pareceres persistidos pelo orquestrador via `codesteer-reforge record-judgement`.
+  4. **Handoff *Full-Application Zero-Pause* em Python puro:** eliminar o agente `slice-packager` e o loop bloqueante do `Gate 3` (mantido apenas como registro pós-handoff opcional). Após o Gate 2, `codesteer-reforge export` (`slice_exporter.py`) compila de uma só vez `HANDOFF.md`, `app-manifest.yaml`, `constitution.md`, `adrs/`, `blueprint/` (`system-architecture.md`, `database/schema.sql`, `ux/DESIGN.md`, `ux/prototype/`, `shared-contracts/`) e `slices/execution-plan.yaml` + `000-foundation..NNN` (com `SLICE.md` enxuto sem duplicação inline), concluindo automaticamente `state.json` para `completed` (`--slice` opcional).
+  5. **Topologia Enxuta 6+2 e Instalador Nativo Multi-IDE:** consolidar as 12 skills em **6 skills canônicas** (`reforge-orchestrator`, `legacy-excavator`, `context-interviewer`, `system-architect`, `ux-reimaginer`, `parity-architect`) + **2 juízes 100% read-only** (`chesterton-sentinel`, `ux-quality-judge`), materializados nos formatos nativos de `cursor`, `claude`, `copilot`, `codex`, `kiro` e `antigravity` em Linux, Windows e macOS.
+- **Alternativas descartadas:**
+  - Manter o modelo de 12 skills + export serial fatia-por-fatia com `Gate 3` bloqueante (gerava pausas excessivas e perda de contexto arquitetural global);
+  - Gerar `schema.sql` e `rule-subset.yaml` via LLM em vez de código Python determinístico (risco de truncamento e divergência entre fatias);
+  - Usar bibliotecas externas ou CDN no protótipo do Gate 2 (violaria operação offline e `P1`/`P8`).
+- **Consequências:** Menor consumo de tokens, protótipos com qualidade real de produto sem *Spec Slop*, garantia matemática de 100% das tabelas/colunas/FKs/regras até o DDL executável, distribuição nativa realmente *read-only* nas 6 IDEs e handoff *Zero-Pause* completo consumível por qualquer LLM ou harness de implementação.
+

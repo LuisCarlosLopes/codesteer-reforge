@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Central de Liberação de Pedidos</title>
+  <link rel="stylesheet" href="./tokens.css" />
+  <link rel="stylesheet" href="./components.css" />
+  <style>
+    .rf-alert {
+      padding: var(--space-3);
+      border-radius: var(--radius-sm);
+      font-size: var(--text-sm);
+      line-height: 1.45;
+      margin-bottom: var(--space-3);
+    }
+    .rf-alert-ok {
+      background-color: var(--ok-bg);
+      color: var(--ok-text);
+    }
+    .rf-alert-warn {
+      background-color: var(--warn-bg);
+      color: var(--warn-text);
+    }
+    .rf-alert-danger {
+      background-color: var(--danger-bg);
+      color: var(--danger-text);
+    }
+    .rf-drawer-section {
+      margin-top: var(--space-4);
+      padding-top: var(--space-3);
+      border-top: 1px solid var(--border);
+    }
+    .rf-drawer-section-title {
+      margin: 0 0 var(--space-2) 0;
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .rf-overdue-list {
+      margin: var(--space-2) 0 0 0;
+      padding-left: 18px;
+      font-size: var(--text-sm);
+      color: var(--danger-text);
+    }
+    .rf-inline-field {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-3);
+      padding: var(--space-3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background-color: var(--bg-subtle);
+      margin-top: var(--space-3);
+    }
+    .rf-inline-field input {
+      width: 110px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    .rf-btn-danger {
+      background-color: var(--danger-bg);
+      color: var(--danger-text);
+      border-color: var(--danger-text);
+    }
+    .rf-checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2);
+      font-size: var(--text-sm);
+      color: var(--text-secondary);
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body data-ux-profile="modern-saas" data-nav-shell="sidebar">
+  <div class="rf-shell">
+    <aside class="rf-sidebar">
+      <div class="rf-brand">
+        <span class="rf-brand-mark" aria-hidden="true">CL</span>
+        <span>Liberação B2B</span>
+      </div>
+      <nav class="rf-nav" aria-label="Navegação principal">
+        <span class="rf-nav-group-label">Operação Comercial</span>
+        <a class="rf-nav-link is-active" href="#/visao-geral" data-nav-link="/visao-geral" aria-current="page">
+          <svg class="rf-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>
+          <span>Visão Geral</span>
+        </a>
+        <a class="rf-nav-link" href="#/pedidos" data-nav-link="/pedidos">
+          <svg class="rf-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
+          <span>Liberação de Pedidos</span>
+        </a>
+        <a class="rf-nav-link" href="#/clientes" data-nav-link="/clientes">
+          <svg class="rf-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Clientes &amp; Crédito</span>
+        </a>
+      </nav>
+      <div class="rf-sidebar-footer">
+        Protótipo interativo offline
+      </div>
+    </aside>
+
+    <div class="rf-main-column">
+      <header class="rf-topbar">
+        <div class="rf-topbar-meta">
+          <span>Operação Comercial • B2B</span>
+        </div>
+        <div class="rf-topbar-meta">
+          <span class="rf-role-pill">
+            <svg class="rf-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+            <span>Perfil ativo: <strong id="rf-active-role-label">Analista</strong></span>
+          </span>
+        </div>
+      </header>
+
+      <main class="rf-main">
+        <section class="rf-view" data-view-route="/visao-geral">
+          <div class="rf-page-header">
+            <div>
+              <div class="rf-breadcrumb">
+                <span>Central de Liberação de Pedidos</span>
+                <span>/</span>
+                <span>Visão Geral</span>
+              </div>
+              <h1 class="rf-page-title">Visão Geral da Liberação</h1>
+              <p class="rf-page-subtitle">Resumo consolidado de pedidos pendentes, risco de crédito e rentabilidade calculada automaticamente.</p>
+            </div>
+            <div class="rf-actions">
+              <a class="rf-btn rf-btn-primary" href="#/pedidos">Abrir fila de pedidos</a>
+            </div>
+          </div>
+
+          <section class="rf-kpi-grid" aria-label="Indicadores da operação">
+            <article class="rf-kpi-card">
+              <span class="rf-kpi-label">Pedidos pendentes</span>
+              <span class="rf-kpi-value num" id="kpi-pending-count">3</span>
+              <span class="rf-kpi-note">Aguardando decisão comercial</span>
+            </article>
+            <article class="rf-kpi-card">
+              <span class="rf-kpi-label">Volume em revisão</span>
+              <span class="rf-kpi-value num" id="kpi-pending-volume">R$ 59.500,00</span>
+              <span class="rf-kpi-note">Total líquido consolidado</span>
+            </article>
+            <article class="rf-kpi-card" data-reforge-rule="BR-001 BR-002">
+              <span class="rf-kpi-label">Pedidos com alerta</span>
+              <span class="rf-kpi-value num" id="kpi-alerts-count">2</span>
+              <span class="rf-kpi-note">Alçada gerencial ou atraso financeiro</span>
+            </article>
+            <article class="rf-kpi-card" data-reforge-shadow="SH-001">
+              <span class="rf-kpi-label">Margem líquida média</span>
+              <span class="rf-kpi-value num" id="kpi-avg-margin">26,72%</span>
+              <span class="rf-kpi-note">Calculada em tempo real sem planilhas paralelas</span>
+            </article>
+          </section>
+
+          <section class="rf-surface" aria-label="Pedidos prioritários">
+            <div class="rf-toolbar">
+              <div class="rf-toolbar-left">
+                <strong>Pedidos recentes na fila</strong>
+              </div>
+              <div class="rf-toolbar-right">
+                <a class="rf-btn rf-btn-ghost rf-btn-sm" href="#/pedidos">Ver todos os pedidos</a>
+              </div>
+            </div>
+            <div class="rf-table-wrap">
+              <table class="rf-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Pedido / Cliente</th>
+                    <th scope="col">Situação</th>
+                    <th scope="col" class="is-numeric">Valor Líquido</th>
+                    <th scope="col" class="is-numeric">Margem Líquida</th>
+                    <th scope="col">Ação</th>
+                  </tr>
+                </thead>
+                <tbody id="overview-priority-body"></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+
+        <section class="rf-view" data-view-route="/pedidos" hidden>
+          <div class="rf-page-header">
+            <div>
+              <div class="rf-breadcrumb">
+                <span>Central de Liberação de Pedidos</span>
+                <span>/</span>
+                <span>Liberação de Pedidos</span>
+              </div>
+              <h2 class="rf-page-title">Fila de Liberação de Pedidos</h2>
+              <p class="rf-page-subtitle">Selecione um pedido para analisar risco, ajustar desconto, verificar títulos vencidos e decidir sem sair da página.</p>
+            </div>
+          </div>
+
+          <section class="rf-surface" aria-label="Fila de pedidos pendentes">
+            <div class="rf-toolbar">
+              <div class="rf-toolbar-left">
+                <label class="rf-search" aria-label="Buscar pedidos">
+                  <span class="rf-search-icon">
+                    <svg class="rf-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                  </span>
+                  <input id="orders-search-input" class="rf-input" type="search" placeholder="Buscar por número do pedido ou cliente..." />
+                </label>
+                <select id="orders-status-filter" class="rf-select" aria-label="Filtrar por situação">
+                  <option value="all">Todas as situações</option>
+                  <option value="ready">Apto para liberação</option>
+                  <option value="manager">Alçada gerencial</option>
+                  <option value="overdue">Pendência financeira</option>
+                  <option value="approved">Aprovado</option>
+                  <option value="rejected">Rejeitado</option>
+                </select>
+              </div>
+              <div class="rf-toolbar-right">
+                <button type="button" class="rf-btn rf-btn-ghost rf-btn-sm" data-clear-orders-filters>Limpar filtros</button>
+              </div>
+            </div>
+
+            <div data-state-region="normal">
+              <div class="rf-table-wrap">
+                <table class="rf-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Pedido / Cliente</th>
+                      <th scope="col">Situação</th>
+                      <th scope="col" class="is-numeric">Valor Líquido</th>
+                      <th scope="col" class="is-numeric">Crédito Disponível</th>
+                      <th scope="col" class="is-numeric">Margem Líquida</th>
+                      <th scope="col">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody id="orders-table-body"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="rf-state-box" data-state-region="empty" hidden>
+              <h3 class="rf-state-title">Nenhum pedido encontrado</h3>
+              <p class="rf-state-desc">Ajuste o termo de busca ou limpe os filtros ativos para visualizar a fila completa.</p>
+              <button type="button" class="rf-btn" data-clear-orders-filters>Limpar filtros</button>
+            </div>
+
+            <div class="rf-skeleton-list" data-state-region="loading" hidden aria-label="Carregando fila de pedidos">
+              <div class="rf-skeleton-row"></div>
+              <div class="rf-skeleton-row"></div>
+              <div class="rf-skeleton-row"></div>
+            </div>
+
+            <div class="rf-state-box" data-state-region="error" hidden>
+              <div class="rf-state-error-banner" role="alert">
+                <span>Não foi possível atualizar a fila de pedidos. Seus filtros foram preservados.</span>
+                <button type="button" class="rf-btn rf-btn-sm" data-clear-orders-filters>Tentar novamente</button>
+              </div>
+            </div>
+          </section>
+        </section>
+
+        <section class="rf-view" data-view-route="/clientes" hidden>
+          <div class="rf-page-header">
+            <div>
+              <div class="rf-breadcrumb">
+                <span>Central de Liberação de Pedidos</span>
+                <span>/</span>
+                <span>Clientes &amp; Crédito</span>
+              </div>
+              <h2 class="rf-page-title">Clientes e Exposição de Crédito</h2>
+              <p class="rf-page-subtitle">Limites disponíveis e histórico de títulos vencidos consolidados por cliente.</p>
+            </div>
+          </div>
+
+          <section class="rf-surface" aria-label="Posição de crédito por cliente">
+            <div class="rf-toolbar">
+              <div class="rf-toolbar-left">
+                <label class="rf-checkbox-label">
+                  <input id="customers-overdue-only" type="checkbox" />
+                  <span>Mostrar apenas clientes com títulos em atraso</span>
+                </label>
+              </div>
+            </div>
+            <div class="rf-table-wrap">
+              <table class="rf-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Cliente</th>
+                    <th scope="col" class="is-numeric">Limite Total</th>
+                    <th scope="col" class="is-numeric">Limite Utilizado</th>
+                    <th scope="col" class="is-numeric">Crédito Disponível</th>
+                    <th scope="col">Situação Financeira</th>
+                  </tr>
+                </thead>
+                <tbody id="customers-table-body"></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="rf-backdrop" class="rf-backdrop" hidden></div>
+
+  <aside id="rf-drawer" class="rf-drawer" role="dialog" aria-modal="true" aria-labelledby="rf-drawer-title" hidden>
+    <div class="rf-drawer-header">
+      <h2 id="rf-drawer-title" class="rf-drawer-title">Análise do Pedido</h2>
+      <button type="button" class="rf-btn rf-btn-ghost rf-btn-sm" data-close-drawer aria-label="Fechar painel">
+        <svg class="rf-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="rf-drawer-body">
+      <p id="rf-drawer-summary" class="rf-page-subtitle"></p>
+      <div id="order-risk-notice" class="rf-alert rf-alert-ok" role="status" data-reforge-rule="BR-001 BR-002"></div>
+
+      <div id="rf-drawer-details" class="rf-detail-grid" data-reforge-shadow="SH-001"></div>
+
+      <div class="rf-inline-field" data-reforge-shadow="SH-001">
+        <label class="rf-label" for="order-discount-input">Desconto comercial (%)</label>
+        <input id="order-discount-input" class="rf-input" type="number" min="0" max="40" step="0.5" value="0.00" />
+      </div>
+
+      <div id="order-overdue-box" class="rf-drawer-section" data-reforge-rule="BR-002" hidden>
+        <h3 class="rf-drawer-section-title">Títulos vencidos do cliente</h3>
+        <ul id="order-overdue-list" class="rf-overdue-list"></ul>
+      </div>
+
+      <div id="order-override-wrap" class="rf-drawer-section" data-reforge-rule="BR-002" hidden>
+        <div class="rf-field">
+          <label class="rf-label" for="rf-justification">Justificativa financeira obrigatória</label>
+          <textarea id="rf-justification" class="rf-textarea" placeholder="Descreva a autorização financeira ou comprovante recebido (mínimo 10 caracteres)..."></textarea>
+        </div>
+      </div>
+
+      <div class="rf-drawer-section">
+        <h3 class="rf-drawer-section-title">Itens e disponibilidade em estoque</h3>
+        <div class="rf-table-wrap">
+          <table class="rf-table">
+            <thead>
+              <tr>
+                <th scope="col">Produto</th>
+                <th scope="col" class="is-numeric">Qtd.</th>
+                <th scope="col" class="is-numeric">Unitário</th>
+                <th scope="col" class="is-numeric">Estoque</th>
+              </tr>
+            </thead>
+            <tbody id="order-items-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="rf-drawer-section">
+        <div class="rf-field">
+          <label class="rf-label" for="order-rejection-reason">Motivo da rejeição (somente ao rejeitar)</label>
+          <input id="order-rejection-reason" class="rf-input" type="text" placeholder="Ex.: Cliente solicitou revisão comercial dos itens..." />
+        </div>
+      </div>
+    </div>
+    <div class="rf-drawer-footer">
+      <button id="btn-reject-order" type="button" class="rf-btn rf-btn-danger">Rejeitar Pedido</button>
+      <button id="btn-approve-order" type="button" class="rf-btn rf-btn-primary" data-reforge-rule="BR-001 BR-002">Aprovar Pedido</button>
+    </div>
+  </aside>
+
+  <div id="rf-toast-region" class="rf-toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <aside data-reforge-inspector data-open="false" aria-label="Reforge Preview Tools">
+    <div class="rf-inspector-panel">
+      <div class="rf-inspector-header">
+        <span>Reforge Preview Tools</span>
+        <span>Gate 2</span>
+      </div>
+      <div class="rf-inspector-section">
+        <label class="rf-inspector-label" for="rf-inspector-role-select">Simular perfil</label>
+        <select id="rf-inspector-role-select" class="rf-select" data-inspector-role>
+          <option value="Analista">Analista</option>
+          <option value="Gestor">Gestor</option>
+        </select>
+      </div>
+      <div class="rf-inspector-section">
+        <label class="rf-inspector-label" for="rf-inspector-state-select">Simular estado da tela</label>
+        <select id="rf-inspector-state-select" class="rf-select" data-inspector-state>
+          <option value="normal">Normal</option>
+          <option value="empty">Vazio (Empty)</option>
+          <option value="loading">Carregando (Loading)</option>
+          <option value="error">Erro (Error)</option>
+        </select>
+      </div>
+      <div class="rf-inspector-section">
+        <label class="rf-inspector-label">
+          <input type="checkbox" data-inspector-highlight /> Destacar regras na interface
+        </label>
+      </div>
+      <div class="rf-inspector-section">
+        <span class="rf-inspector-label">Rastreabilidade coberta</span>
+        <div class="rf-inspector-chips">
+          <span class="rf-inspector-chip">BR-001</span>
+          <span class="rf-inspector-chip">BR-002</span>
+          <span class="rf-inspector-chip">SH-001</span>
+        </div>
+      </div>
+    </div>
+    <button type="button" class="rf-inspector-toggle" data-inspector-toggle aria-expanded="false">
+      <svg class="rf-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/></svg>
+      <span>Reforge Preview Tools</span>
+    </button>
+  </aside>
+
+  <script src="./prototype-data.js"></script>
+  <script src="./app_shell.js"></script>
+</body>
+</html>
