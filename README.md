@@ -410,6 +410,7 @@ codesteer-reforge/
 | [`docs/handoff-thin-slices.md`](docs/handoff-thin-slices.md) | Contrato do **Full-Application Blueprint + Ordered Slices Bundle (`000-foundation..NNN`)** e árvore completa de `reforge-handoff/` |
 | [`docs/contrato-adapters.md`](docs/contrato-adapters.md) | Interface `SourceAdapter`, `LegacyDataInventory`, `extract_data_inventory(...)`, `data_extractor.py`, `VB6Adapter` e `DelphiAdapter` |
 | [`docs/decisoes-de-arquitetura.md`](docs/decisoes-de-arquitetura.md) | ADRs fundacionais (`ADR-001` a `ADR-010`, incluindo a evolução v2) |
+| [`docs/releases.md`](docs/releases.md) | Fluxo de **Semantic Release** via Release PR (`python-semantic-release`), Conventional Commits e artefatos de publicação |
 | [`schemas/`](schemas/) | Os 9 JSON Schemas canônicos Draft 2020-12 |
 | [`.memory-bank/constitution.md`](.memory-bank/constitution.md) | Constituição permanente do projeto (v2) |
 | [`AGENTS.md`](AGENTS.md) | Guardrails de engenharia para contribuidores e agentes de IA |
