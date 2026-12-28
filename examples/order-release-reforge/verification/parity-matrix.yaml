@@ -7,6 +7,7 @@ coverage:
     scenarios:
       - "Bloquear operador comum acima do limite"
       - "Permitir aprovacao por MANAGER acima do limite"
+      - "Rejeitar pedido pendente com motivo obrigatorio"
 
   - rule_id: BR-002
     verdict: EVOLVE
@@ -23,3 +24,4 @@ coverage:
     feature_file: "verification/parity-tests/02-margin-absorption.feature"
     scenarios:
       - "Calcular margem liquida identica a planilha de referencia"
+      - "Recalcular margem liquida ao ajustar desconto no painel do pedido"

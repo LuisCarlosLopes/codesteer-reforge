@@ -16,13 +16,18 @@ from codesteer_reforge.paths import (
     resolve_reforge_dir,
     validate_module_slug,
 )
-from tests.conftest import EXAMPLE_ORDER_RELEASE_DIR, snapshot_directory_hashes
+from tests.conftest import (
+    EXAMPLE_ORDER_RELEASE_DIR,
+    read_yaml_file,
+    snapshot_directory_hashes,
+    write_yaml_file,
+)
 
 runner = CliRunner()
 
 
 def _copy_example_artifacts_into(target_reforge_dir: Path, slice_slug: str = "001-order-release") -> None:
-    """Copia os artefatos completos do exemplo de referência para um diretório de módulo."""
+    """Copia os artefatos completos v2 do exemplo de referência para um diretório de módulo."""
     for subdir in ("discovery", "reimagine", "prototype", "verification"):
         src = EXAMPLE_ORDER_RELEASE_DIR / subdir
         dst = target_reforge_dir / subdir
@@ -30,18 +35,15 @@ def _copy_example_artifacts_into(target_reforge_dir: Path, slice_slug: str = "00
             shutil.rmtree(dst)
         shutil.copytree(src, dst)
 
-    handoff_dst = target_reforge_dir / "handoff"
-    if handoff_dst.exists():
-        shutil.rmtree(handoff_dst)
-    handoff_dst.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(
-        EXAMPLE_ORDER_RELEASE_DIR / "handoff" / "constitution-patch.md",
-        handoff_dst / "constitution-patch.md",
-    )
-    shutil.copytree(
-        EXAMPLE_ORDER_RELEASE_DIR / "handoff" / "slices" / "001-order-release",
-        handoff_dst / "slices" / slice_slug,
-    )
+    if slice_slug != "001-order-release":
+        thin_path = target_reforge_dir / "reimagine" / "thin-slices.yaml"
+        thin_data = read_yaml_file(thin_path)
+        for sl in thin_data.get("slices") or []:
+            if sl.get("id") == "001-order-release":
+                sl["id"] = slice_slug
+        write_yaml_file(thin_path, thin_data)
+
+    (target_reforge_dir / "handoff").mkdir(parents=True, exist_ok=True)
 
 
 def test_validate_module_slug_accepts_valid_and_rejects_unsafe_or_reserved() -> None:
@@ -97,14 +99,14 @@ def test_cli_rejects_invalid_module_slug(synthetic_legacy_repo: Path) -> None:
     """Garante erro amigável (exit 1) quando --module recebe slug inválido ou reservado."""
     res_traversal = runner.invoke(
         app,
-        ["init", "--repo", str(synthetic_legacy_repo), "--module", "../escape"],
+        ["--no-update-check", "init", "--repo", str(synthetic_legacy_repo), "--module", "../escape"],
     )
     assert res_traversal.exit_code == 1
     assert "Slug de módulo inválido" in (res_traversal.stdout + res_traversal.stderr)
 
     res_reserved = runner.invoke(
         app,
-        ["status", "--repo", str(synthetic_legacy_repo), "--module", "discovery"],
+        ["--no-update-check", "status", "--repo", str(synthetic_legacy_repo), "--module", "discovery"],
     )
     assert res_reserved.exit_code == 1
     assert "reservado" in (res_reserved.stdout + res_reserved.stderr)
@@ -123,6 +125,7 @@ def test_multi_module_parallel_lifecycle_and_collision_free_slice_export(
     init_fat = runner.invoke(
         app,
         [
+            "--no-update-check",
             "init",
             "--repo",
             str(synthetic_legacy_repo),
@@ -142,6 +145,7 @@ def test_multi_module_parallel_lifecycle_and_collision_free_slice_export(
     init_est = runner.invoke(
         app,
         [
+            "--no-update-check",
             "init",
             "--repo",
             str(synthetic_legacy_repo),
@@ -160,7 +164,7 @@ def test_multi_module_parallel_lifecycle_and_collision_free_slice_export(
     # 2. `status` sem `--module` exibe automaticamente o painel consolidado dos 2 módulos.
     status_all_json = runner.invoke(
         app,
-        ["status", "--repo", str(synthetic_legacy_repo), "--json"],
+        ["--no-update-check", "status", "--repo", str(synthetic_legacy_repo), "--json"],
     )
     assert status_all_json.exit_code == 0, status_all_json.output
     summary = json.loads(status_all_json.stdout)
@@ -168,7 +172,7 @@ def test_multi_module_parallel_lifecycle_and_collision_free_slice_export(
     assert summary["module_count"] == 2
     assert [m["module"] for m in summary["modules"]] == ["estoque", "faturamento"]
 
-    status_all_rich = runner.invoke(app, ["status", "--repo", str(synthetic_legacy_repo)])
+    status_all_rich = runner.invoke(app, ["--no-update-check", "status", "--repo", str(synthetic_legacy_repo)])
     assert status_all_rich.exit_code == 0
     assert "faturamento" in status_all_rich.stdout
     assert "estoque" in status_all_rich.stdout
@@ -178,19 +182,21 @@ def test_multi_module_parallel_lifecycle_and_collision_free_slice_export(
     (fat_dir / "handoff" / "constitution-patch.md").write_text(
         "# Patch Faturamento\n- Invariante de alçada BR-001.\n",
         encoding="utf-8",
+        newline="\n",
     )
 
     assert runner.invoke(
         app,
-        ["advance", "discovery", "--repo", str(synthetic_legacy_repo), "--module", "faturamento"],
+        ["--no-update-check", "advance", "discovery", "--repo", str(synthetic_legacy_repo), "--module", "faturamento"],
     ).exit_code == 0
     assert runner.invoke(
         app,
-        ["check", str(synthetic_legacy_repo), "--module", "faturamento", "--phase", "discovery"],
+        ["--no-update-check", "check", str(synthetic_legacy_repo), "--module", "faturamento", "--phase", "discovery"],
     ).exit_code == 0
     assert runner.invoke(
         app,
         [
+            "--no-update-check",
             "gate",
             "gate_1",
             "--repo",
@@ -203,11 +209,8 @@ def test_multi_module_parallel_lifecycle_and_collision_free_slice_export(
     ).exit_code == 0
     assert runner.invoke(
         app,
-        ["advance", "reimagine", "--repo", str(synthetic_legacy_repo), "--module", "faturamento"],
-    ).exit_code == 0
-    assert runner.invoke(
-        app,
         [
+            "--no-update-check",
             "klm",
             str(synthetic_legacy_repo),
             "--module",
@@ -219,15 +222,16 @@ def test_multi_module_parallel_lifecycle_and_collision_free_slice_export(
     ).exit_code == 0
     assert runner.invoke(
         app,
-        ["advance", "verification", "--repo", str(synthetic_legacy_repo), "--module", "faturamento"],
+        ["--no-update-check", "advance", "verification", "--repo", str(synthetic_legacy_repo), "--module", "faturamento"],
     ).exit_code == 0
     assert runner.invoke(
         app,
-        ["check", str(synthetic_legacy_repo), "--module", "faturamento", "--phase", "all"],
+        ["--no-update-check", "check", str(synthetic_legacy_repo), "--module", "faturamento", "--phase", "all"],
     ).exit_code == 0
     assert runner.invoke(
         app,
         [
+            "--no-update-check",
             "gate",
             "gate_2",
             "--repo",
@@ -238,16 +242,12 @@ def test_multi_module_parallel_lifecycle_and_collision_free_slice_export(
             "qa-lead",
         ],
     ).exit_code == 0
-    assert runner.invoke(
-        app,
-        ["advance", "handoff", "--repo", str(synthetic_legacy_repo), "--module", "faturamento"],
-    ).exit_code == 0
 
     # Confirma isolamento: `estoque` continua intacto em `init`.
     est_status = json.loads(
         runner.invoke(
             app,
-            ["status", "--repo", str(synthetic_legacy_repo), "--module", "estoque", "--json"],
+            ["--no-update-check", "status", "--repo", str(synthetic_legacy_repo), "--module", "estoque", "--json"],
         ).stdout
     )
     assert est_status["state"]["current_phase"] == "init"
@@ -258,14 +258,13 @@ def test_multi_module_parallel_lifecycle_and_collision_free_slice_export(
     (est_dir / "handoff" / "constitution-patch.md").write_text(
         "# Patch Estoque\n- Nunca permitir saldo negativo sem reserva.\n",
         encoding="utf-8",
+        newline="\n",
     )
     for args in (
-        ["advance", "discovery", "--repo", str(synthetic_legacy_repo), "--module", "estoque"],
-        ["gate", "gate_1", "--repo", str(synthetic_legacy_repo), "--module", "estoque", "--approved-by", "ops"],
-        ["advance", "reimagine", "--repo", str(synthetic_legacy_repo), "--module", "estoque"],
-        ["advance", "verification", "--repo", str(synthetic_legacy_repo), "--module", "estoque"],
-        ["gate", "gate_2", "--repo", str(synthetic_legacy_repo), "--module", "estoque", "--approved-by", "ops"],
-        ["advance", "handoff", "--repo", str(synthetic_legacy_repo), "--module", "estoque"],
+        ["--no-update-check", "advance", "discovery", "--repo", str(synthetic_legacy_repo), "--module", "estoque"],
+        ["--no-update-check", "gate", "gate_1", "--repo", str(synthetic_legacy_repo), "--module", "estoque", "--approved-by", "ops"],
+        ["--no-update-check", "advance", "verification", "--repo", str(synthetic_legacy_repo), "--module", "estoque"],
+        ["--no-update-check", "gate", "gate_2", "--repo", str(synthetic_legacy_repo), "--module", "estoque", "--approved-by", "ops"],
     ):
         res = runner.invoke(app, args)
         assert res.exit_code == 0, res.output
@@ -274,6 +273,7 @@ def test_multi_module_parallel_lifecycle_and_collision_free_slice_export(
     exp_fat = runner.invoke(
         app,
         [
+            "--no-update-check",
             "export",
             "--repo",
             str(synthetic_legacy_repo),
@@ -292,6 +292,7 @@ def test_multi_module_parallel_lifecycle_and_collision_free_slice_export(
     exp_est = runner.invoke(
         app,
         [
+            "--no-update-check",
             "export",
             "--repo",
             str(synthetic_legacy_repo),
@@ -311,6 +312,7 @@ def test_multi_module_parallel_lifecycle_and_collision_free_slice_export(
     exp_fat_again = runner.invoke(
         app,
         [
+            "--no-update-check",
             "export",
             "--repo",
             str(synthetic_legacy_repo),
@@ -320,6 +322,7 @@ def test_multi_module_parallel_lifecycle_and_collision_free_slice_export(
             "001-order-release",
             "--target",
             str(target_modern_repo),
+            "--json",
         ],
     )
     assert exp_fat_again.exit_code == 0, exp_fat_again.output
@@ -331,18 +334,16 @@ def test_multi_module_parallel_lifecycle_and_collision_free_slice_export(
     assert "# Patch Faturamento" in constitution_text
     assert "# Patch Estoque" in constitution_text
 
-    # ADRs de ambos os módulos coexistem sem sobrescrever um ao outro.
+    # ADRs individuais por DIV-NNN de ambos os módulos coexistem sem sobrescrever um ao outro.
     adrs_dir = handoff_root / "adrs"
-    assert (adrs_dir / "ADR-reforge-faturamento-intended-divergence-log.md").is_file()
-    assert (adrs_dir / "ADR-reforge-estoque-intended-divergence-log.md").is_file()
     assert (adrs_dir / "ADR-reforge-faturamento-DIV-001.md").is_file()
     assert (adrs_dir / "ADR-reforge-estoque-DIV-001.md").is_file()
 
-    # Dossiês de ambas as fatias existem intactos.
-    assert (handoff_root / "slices" / "001-order-release" / "HANDOFF.md").is_file()
-    assert (handoff_root / "slices" / "001-order-release" / "spec.md").is_file()
-    assert (handoff_root / "slices" / "002-stock-allocation" / "HANDOFF.md").is_file()
-    assert (handoff_root / "slices" / "002-stock-allocation" / "spec.md").is_file()
+    # Dossiês v2 de ambas as fatias existem intactos.
+    assert (handoff_root / "slices" / "001-order-release" / "SLICE.md").is_file()
+    assert (handoff_root / "slices" / "001-order-release" / "manifest.yaml").is_file()
+    assert (handoff_root / "slices" / "002-stock-allocation" / "SLICE.md").is_file()
+    assert (handoff_root / "slices" / "002-stock-allocation" / "manifest.yaml").is_file()
 
     # Prova matemática SHA-256 de imutabilidade absoluta sobre o monolito legado.
     after_hashes = snapshot_directory_hashes(synthetic_legacy_repo, exclude={".reforge"})

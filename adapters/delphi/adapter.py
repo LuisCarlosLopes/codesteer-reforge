@@ -5,11 +5,13 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
+from typing import Any
 
 from adapters.base import DetectionResult, LegacyScreenItem, NormalizedArtifacts
 from adapters.delphi.dfm_parser import (
     binary_dfm_to_text,
     decode_delphi_bytes,
+    extract_sql_tables,
     is_binary_dfm,
     parse_text_dfm,
 )
@@ -354,3 +356,238 @@ class DelphiAdapter:
             )
 
         return items
+
+    def extract_data_inventory(
+        self,
+        working_root: Path,
+        project: str = "",
+    ) -> dict[str, Any]:
+        """Extrai catálogo As-Is de todos os .dfm/.fmx (incl. TDataModule), todas as units .pas e .sql."""
+        resolved_root = working_root.resolve()
+        extra_tables_map: dict[str, dict[str, Any]] = {}
+        extra_queries: list[dict[str, Any]] = []
+        discovered_procs: dict[str, str] = {}
+
+        def _ensure_inferred_table(
+            table_name: str,
+            location: str,
+            source: str = "source_adapter",
+        ) -> dict[str, Any]:
+            key = table_name.lower()
+            if key not in extra_tables_map:
+                extra_tables_map[key] = {
+                    "name": table_name,
+                    "origin": {"source": source, "location": location},
+                    "confidence": "INFERRED",
+                    "columns": [],
+                    "foreign_keys": [],
+                }
+            return extra_tables_map[key]
+
+        if resolved_root.exists() and resolved_root.is_dir():
+            all_files = _iter_repo_files(resolved_root)
+
+            # 1. Todos os .dfm e .fmx (incluindo TDataModule, TFrame e TForm).
+            for form_path in all_files:
+                if form_path.suffix.lower() not in {".dfm", ".fmx"}:
+                    continue
+                rel_posix = form_path.relative_to(resolved_root).as_posix()
+                try:
+                    raw = form_path.read_bytes()
+                except OSError:
+                    continue
+                if form_path.suffix.lower() == ".dfm" and is_binary_dfm(raw):
+                    try:
+                        form_text = binary_dfm_to_text(raw)
+                    except ValueError:
+                        continue
+                else:
+                    form_text, _ = decode_delphi_bytes(raw)
+
+                dfm_obj = parse_text_dfm(form_text)
+                if dfm_obj is None:
+                    continue
+
+                # Coleta fragmentos SQL (SQL.Strings, CommandText, StoredProcName).
+                sql_entries = dfm_obj.extract_sql_entries()
+                for entry in sql_entries:
+                    sql_snippet = " ".join(str(entry["sql"]).split())
+                    entry_tables = list(entry.get("tables") or [])
+                    if entry.get("is_stored_proc") and entry_tables:
+                        proc_name = entry_tables[0]
+                        discovered_procs.setdefault(proc_name.lower(), f"{proc_name}|{rel_posix}")
+                    else:
+                        for tbl in entry_tables:
+                            _ensure_inferred_table(tbl, rel_posix)
+
+                    extra_queries.append(
+                        {
+                            "id": f"QRY-{len(extra_queries) + 1:03d}",
+                            "origin": {
+                                "source": "source_adapter",
+                                "location": f"{rel_posix}:{entry['component']}",
+                            },
+                            "kind": _classify_delphi_sql_kind(sql_snippet),
+                            "tables": entry_tables,
+                            "sql_snippet": sql_snippet,
+                        }
+                    )
+
+                # Garante também tabelas declaradas via TableName sem SQL.Strings.
+                for tbl in dfm_obj.extract_referenced_tables():
+                    if tbl.lower() not in discovered_procs:
+                        _ensure_inferred_table(tbl, rel_posix)
+
+                # Extrai definições tipadas de TField persistentes (Size, Precision, Required, LookupDataSet).
+                for field_def in dfm_obj.extract_persistent_fields():
+                    tbl_name = field_def.get("table")
+                    if not tbl_name:
+                        continue
+                    tbl_entry = _ensure_inferred_table(
+                        str(tbl_name), rel_posix, source="ui_binding"
+                    )
+
+                    field_cls = str(field_def["field_class"])
+                    raw_type = _format_delphi_field_raw_type(field_def)
+                    notes_parts = [f"Dataset={field_def['dataset_name']}"]
+                    if field_def.get("lookup_dataset"):
+                        notes_parts.append(f"LookupDataSet={field_def['lookup_dataset']}")
+                    if field_def.get("key_fields"):
+                        notes_parts.append(f"KeyFields={field_def['key_fields']}")
+
+                    fk_target: str | None = None
+                    if (
+                        field_def.get("lookup_table")
+                        and field_def.get("key_fields")
+                        and field_def.get("lookup_key_fields")
+                    ):
+                        key_col = str(field_def["key_fields"]).split(";")[0].strip()
+                        ref_col = str(field_def["lookup_key_fields"]).split(";")[0].strip()
+                        if key_col and ref_col:
+                            tbl_entry["foreign_keys"].append(
+                                {
+                                    "columns": [key_col],
+                                    "ref_table": str(field_def["lookup_table"]),
+                                    "ref_columns": [ref_col],
+                                }
+                            )
+                            if key_col.lower() == str(field_def["field_name"]).lower():
+                                fk_target = f"{field_def['lookup_table']}.{ref_col}"
+
+                    tbl_entry["columns"].append(
+                        {
+                            "name": str(field_def["field_name"]),
+                            "raw_type": raw_type or field_cls,
+                            "canonical_type": str(field_def["canonical_type"]),
+                            "length": field_def.get("length"),
+                            "precision": field_def.get("precision"),
+                            "scale": field_def.get("scale"),
+                            "nullable": not bool(field_def.get("required", False)),
+                            "default": None,
+                            "is_pk": False,
+                            "fk_target": fk_target,
+                            "notes": ", ".join(notes_parts),
+                        }
+                    )
+
+            # 2. Todas as units .pas (inclusive units de negócio/DAO sem .dfm homônimo).
+            for pas_path in all_files:
+                if pas_path.suffix.lower() != ".pas":
+                    continue
+                rel_posix = pas_path.relative_to(resolved_root).as_posix()
+                try:
+                    pas_raw = pas_path.read_bytes()
+                except OSError:
+                    continue
+                pas_text, _ = decode_delphi_bytes(pas_raw)
+                pas_info = parse_pas_unit(pas_text)
+
+                for frag in pas_info.get("sql_fragments", []):
+                    sql_snippet = " ".join(str(frag.get("sql") or "").split())
+                    if not sql_snippet:
+                        continue
+                    frag_tables = list(frag.get("tables") or extract_sql_tables(sql_snippet))
+                    kind = _classify_delphi_sql_kind(sql_snippet)
+                    if kind == "exec" and frag_tables:
+                        for proc_name in frag_tables:
+                            discovered_procs.setdefault(
+                                proc_name.lower(), f"{proc_name}|{rel_posix}:{frag.get('line', 1)}"
+                            )
+                    else:
+                        for tbl in frag_tables:
+                            _ensure_inferred_table(tbl, f"{rel_posix}:{frag.get('line', 1)}")
+
+                    extra_queries.append(
+                        {
+                            "id": f"QRY-{len(extra_queries) + 1:03d}",
+                            "origin": {
+                                "source": "source_adapter",
+                                "location": f"{rel_posix}:{frag.get('line', 1)}",
+                            },
+                            "kind": kind,
+                            "tables": frag_tables,
+                            "sql_snippet": sql_snippet,
+                        }
+                    )
+
+                for tbl in pas_info.get("referenced_tables", []):
+                    if tbl.lower() not in discovered_procs:
+                        _ensure_inferred_table(tbl, rel_posix)
+
+        from scripts.data_extractor import extract_static_data_catalog
+
+        catalog = extract_static_data_catalog(
+            working_root=resolved_root,
+            project=project or resolved_root.name,
+            adapter_name=self.name,
+            extra_tables=list(extra_tables_map.values()),
+            extra_queries=extra_queries,
+        )
+
+        existing_progs = {p["name"].lower() for p in catalog.get("programmables", [])}
+        for proc_key, packed in sorted(discovered_procs.items()):
+            if proc_key in existing_progs:
+                continue
+            proc_name, loc = packed.split("|", 1)
+            catalog["programmables"].append(
+                {
+                    "name": proc_name,
+                    "kind": "procedure",
+                    "origin": {"source": "source_adapter", "location": loc},
+                    "confidence": "INFERRED",
+                    "parameters": [],
+                    "tables_read": [],
+                    "tables_written": [],
+                    "summary": f"Stored procedure '{proc_name}' invocada em artefato Delphi.",
+                }
+            )
+        catalog["programmables"].sort(key=lambda p: (p["kind"], p["name"].lower()))
+        return catalog
+
+
+def _classify_delphi_sql_kind(sql_text: str) -> str:
+    """Classifica o verbo SQL principal de uma consulta extraída de DFM ou unit .pas."""
+    upper = sql_text.strip().upper()
+    if upper.startswith("SELECT"):
+        return "select"
+    if upper.startswith("INSERT"):
+        return "insert"
+    if upper.startswith("UPDATE"):
+        return "update"
+    if upper.startswith("DELETE"):
+        return "delete"
+    if upper.startswith(("EXEC ", "EXECUTE ")):
+        return "exec"
+    return "unknown"
+
+
+def _format_delphi_field_raw_type(field_def: dict[str, Any]) -> str:
+    """Monta assinatura legível de tipo bruto para um TField persistente (ex.: TBCDField(14,2))."""
+    field_cls = str(field_def["field_class"])
+    if field_def.get("precision") is not None:
+        if field_def.get("scale") is not None:
+            return f"{field_cls}({field_def['precision']},{field_def['scale']})"
+        return f"{field_cls}({field_def['precision']})"
+    if field_def.get("length") is not None:
+        return f"{field_cls}({field_def['length']})"
+    return field_cls

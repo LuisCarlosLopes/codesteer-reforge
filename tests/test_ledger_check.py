@@ -361,3 +361,542 @@ def test_schema_violations_across_all_five_schemas(isolated_order_release: Path)
     )
     assert len(parity_issues) >= 2
     assert all(i.code == "SCHEMA_ERROR" for i in parity_issues)
+
+
+# ---------------------------------------------------------------------------
+# Invariantes 6, 7 e 8 (Dados As-Is -> To-Be, Modelo Alvo, Thin Slices e .feature)
+# ---------------------------------------------------------------------------
+
+
+def _populate_v2_data_and_slices(reforge_dir: Path) -> None:
+    """Adiciona artefatos v2 válidos (data-catalog, target-data-model, thin-slices e state_machines)."""
+    ledger_path = reforge_dir / "discovery" / "rule-ledger.yaml"
+    ledger = read_yaml_file(ledger_path)
+    ledger["state_machines"] = [
+        {
+            "entity": "Order",
+            "state_field": "status",
+            "initial_state": "PENDING_RELEASE",
+            "states": ["PENDING_RELEASE", "APPROVED", "REJECTED"],
+            "transitions": [
+                {
+                    "from": "PENDING_RELEASE",
+                    "to": "APPROVED",
+                    "command": "ApproveOrder",
+                    "allowed_roles": ["ANALYST", "MANAGER"],
+                    "guard": "total <= available_credit OR role == MANAGER",
+                    "rule_ids": ["BR-001", "BR-002"],
+                },
+                {
+                    "from": "PENDING_RELEASE",
+                    "to": "REJECTED",
+                    "command": "RejectOrder",
+                    "allowed_roles": ["ANALYST", "MANAGER"],
+                },
+            ],
+        }
+    ]
+    write_yaml_file(ledger_path, ledger)
+
+    data_catalog = {
+        "version": 1,
+        "project": "legacy-b2b-erp",
+        "source_adapter": "default_atlas",
+        "sql_dialect": "postgresql",
+        "tables": [
+            {
+                "name": "tb_clientes",
+                "origin": {"source": "sql_ddl", "location": "db/schema.sql:1"},
+                "confidence": "CONFIRMED",
+                "primary_key": ["id_cliente"],
+                "columns": [
+                    {
+                        "name": "id_cliente",
+                        "raw_type": "BIGINT",
+                        "canonical_type": "bigint",
+                        "nullable": False,
+                        "is_pk": True,
+                    },
+                    {
+                        "name": "nm_cliente",
+                        "raw_type": "VARCHAR(120)",
+                        "canonical_type": "string",
+                        "length": 120,
+                        "nullable": False,
+                    },
+                    {
+                        "name": "vl_limite",
+                        "raw_type": "NUMERIC(14,2)",
+                        "canonical_type": "decimal",
+                        "precision": 14,
+                        "scale": 2,
+                        "nullable": False,
+                    },
+                ],
+            },
+            {
+                "name": "tb_pedidos",
+                "origin": {"source": "sql_ddl", "location": "db/schema.sql:15"},
+                "confidence": "CONFIRMED",
+                "primary_key": ["id_pedido"],
+                "columns": [
+                    {
+                        "name": "id_pedido",
+                        "raw_type": "BIGINT",
+                        "canonical_type": "bigint",
+                        "nullable": False,
+                        "is_pk": True,
+                    },
+                    {
+                        "name": "id_cliente",
+                        "raw_type": "BIGINT",
+                        "canonical_type": "bigint",
+                        "nullable": False,
+                    },
+                    {
+                        "name": "vl_liquido",
+                        "raw_type": "NUMERIC(14,2)",
+                        "canonical_type": "decimal",
+                        "precision": 14,
+                        "scale": 2,
+                        "nullable": False,
+                    },
+                    {
+                        "name": "cd_legado_obsoleto",
+                        "raw_type": "VARCHAR(10)",
+                        "canonical_type": "string",
+                        "length": 10,
+                        "nullable": True,
+                    },
+                ],
+            },
+        ],
+    }
+    write_yaml_file(reforge_dir / "discovery" / "data-catalog.yaml", data_catalog)
+
+    target_data_model = {
+        "version": 1,
+        "project": "legacy-b2b-erp",
+        "sql_dialect": "postgresql",
+        "tables": [
+            {
+                "name": "customers",
+                "bounded_context": "credit",
+                "description": "Clientes B2B com limite de crédito.",
+                "columns": [
+                    {
+                        "name": "id",
+                        "logical_type": "bigint",
+                        "sql_type": "BIGINT",
+                        "nullable": False,
+                    },
+                    {
+                        "name": "legal_name",
+                        "logical_type": "string",
+                        "sql_type": "VARCHAR(160)",
+                        "length": 160,
+                        "nullable": False,
+                    },
+                    {
+                        "name": "available_credit",
+                        "logical_type": "decimal",
+                        "sql_type": "NUMERIC(14,2)",
+                        "precision": 14,
+                        "scale": 2,
+                        "nullable": False,
+                    },
+                ],
+                "primary_key": ["id"],
+                "unique_constraints": [{"name": "uq_customers_name", "columns": ["legal_name"]}],
+                "indexes": [{"name": "idx_customers_name", "columns": ["legal_name"]}],
+            },
+            {
+                "name": "orders",
+                "bounded_context": "order_release",
+                "description": "Pedidos sujeitos à fila de liberação.",
+                "columns": [
+                    {
+                        "name": "id",
+                        "logical_type": "bigint",
+                        "sql_type": "BIGINT",
+                        "nullable": False,
+                    },
+                    {
+                        "name": "customer_id",
+                        "logical_type": "bigint",
+                        "sql_type": "BIGINT",
+                        "nullable": False,
+                    },
+                    {
+                        "name": "net_total",
+                        "logical_type": "decimal",
+                        "sql_type": "NUMERIC(14,2)",
+                        "precision": 14,
+                        "scale": 2,
+                        "nullable": False,
+                    },
+                    {
+                        "name": "net_margin_pct",
+                        "logical_type": "decimal",
+                        "sql_type": "NUMERIC(6,2)",
+                        "precision": 6,
+                        "scale": 2,
+                        "nullable": False,
+                        "default": 0,
+                    },
+                ],
+                "primary_key": ["id"],
+                "foreign_keys": [
+                    {
+                        "name": "fk_orders_customer",
+                        "columns": ["customer_id"],
+                        "ref_table": "customers",
+                        "ref_columns": ["id"],
+                        "on_delete": "RESTRICT",
+                    }
+                ],
+                "indexes": [{"name": "idx_orders_customer_id", "columns": ["customer_id"]}],
+            },
+        ],
+        "views_and_projections": [
+            {
+                "name": "v_order_release_queue",
+                "kind": "view",
+                "source_tables": ["orders", "customers"],
+                "sql_definition": "SELECT o.id, c.legal_name, o.net_total FROM orders o JOIN customers c ON c.id = o.customer_id",
+                "columns": [
+                    {"name": "id", "logical_type": "bigint", "sql_type": "BIGINT"},
+                    {"name": "legal_name", "logical_type": "string", "sql_type": "VARCHAR(160)"},
+                    {"name": "net_total", "logical_type": "decimal", "sql_type": "NUMERIC(14,2)"},
+                ],
+            }
+        ],
+        "column_lineage": [
+            {
+                "legacy_table": "tb_clientes",
+                "legacy_column": "id_cliente",
+                "verdict": "MAP_DIRECT",
+                "target_table": "customers",
+                "target_column": "id",
+                "rationale": "Chave primária preservada.",
+            },
+            {
+                "legacy_table": "tb_clientes",
+                "legacy_column": "nm_cliente",
+                "verdict": "MAP_DIRECT",
+                "target_table": "customers",
+                "target_column": "legal_name",
+                "rationale": "Razão social expandida para 160 caracteres.",
+            },
+            {
+                "legacy_table": "tb_clientes",
+                "legacy_column": "vl_limite",
+                "verdict": "MAP_DIRECT",
+                "target_table": "customers",
+                "target_column": "available_credit",
+                "rationale": "Limite de crédito preservado com mesma precisão.",
+            },
+            {
+                "legacy_table": "tb_pedidos",
+                "legacy_column": "id_pedido",
+                "verdict": "MAP_DIRECT",
+                "target_table": "orders",
+                "target_column": "id",
+                "rationale": "Identificador do pedido preservado.",
+            },
+            {
+                "legacy_table": "tb_pedidos",
+                "legacy_column": "id_cliente",
+                "verdict": "MAP_DIRECT",
+                "target_table": "orders",
+                "target_column": "customer_id",
+                "rationale": "FK para cliente preservada.",
+            },
+            {
+                "legacy_table": "tb_pedidos",
+                "legacy_column": "vl_liquido",
+                "verdict": "MAP_DIRECT",
+                "target_table": "orders",
+                "target_column": "net_total",
+                "rationale": "Valor líquido preservado com mesma precisão.",
+            },
+            {
+                "legacy_table": "tb_pedidos",
+                "legacy_column": "cd_legado_obsoleto",
+                "verdict": "RETIRE_DATA",
+                "target_table": None,
+                "target_column": None,
+                "approved_by": "human_gate_1",
+                "rationale": "Coluna técnica obsoleta sem uso desde 2019.",
+            },
+            {
+                "legacy_table": None,
+                "legacy_column": None,
+                "verdict": "NEW_FIELD",
+                "target_table": "orders",
+                "target_column": "net_margin_pct",
+                "intended_divergence_id": "DIV-002",
+                "rationale": "Absorve cálculo de margem líquida da planilha comercial.",
+            },
+        ],
+    }
+    write_yaml_file(reforge_dir / "reimagine" / "target-data-model.yaml", target_data_model)
+
+    thin_slices_v2 = {
+        "version": 1,
+        "project": "legacy-b2b-erp",
+        "target_stack": {
+            "profile": "fastapi-react-postgres",
+            "backend": "FastAPI",
+            "frontend": "React",
+            "database": "PostgreSQL 16",
+        },
+        "slices": [
+            {
+                "id": "000-foundation",
+                "order": 0,
+                "kind": "foundation",
+                "title": "Fundação da Aplicação e Schema Base",
+                "bounded_context": "foundation",
+                "delivery_scope": "foundation",
+                "dependencies": [],
+                "rule_ids": [],
+                "owned_tables": ["customers"],
+                "definition_of_done": [
+                    "Migrations iniciais e App Shell configurados.",
+                ],
+            },
+            {
+                "id": "001-order-release",
+                "order": 1,
+                "kind": "feature",
+                "title": "Workspace de Liberação de Pedidos",
+                "bounded_context": "order_release",
+                "delivery_scope": "full_stack",
+                "dependencies": ["000-foundation"],
+                "workspace_ids": ["WS-001"],
+                "rule_ids": ["BR-001", "BR-002", "SH-001"],
+                "retired_rule_ids": ["BR-003"],
+                "intended_divergence_ids": ["DIV-001", "DIV-002"],
+                "owned_tables": ["orders"],
+                "read_projections": ["v_order_release_queue"],
+                "state_transitions": ["Order: PENDING_RELEASE -> APPROVED"],
+                "definition_of_done": [
+                    "100% dos cenários Gherkin verdes.",
+                ],
+            },
+        ],
+    }
+    write_yaml_file(reforge_dir / "reimagine" / "thin-slices.yaml", thin_slices_v2)
+
+
+def test_v2_full_dossier_passes_all_8_invariants_and_handoff_phase(
+    isolated_order_release: Path,
+) -> None:
+    """Valida que um dossiê v2 completo passa nas fases all e handoff com 0 erros."""
+    _populate_v2_data_and_slices(isolated_order_release)
+
+    for phase in ("all", "handoff"):
+        report = ledger_check.check_reforge_dir(isolated_order_release, phase=phase)
+        assert report.passed is True, report.errors
+        assert report.errors == []
+        assert report.summary["legacy_tables_total"] == 2
+        assert report.summary["target_tables_total"] == 2
+        assert report.summary["slices_total"] == 2
+        assert report.summary["state_machines_total"] == 1
+
+
+def test_handoff_phase_requires_thin_slices_file(isolated_order_release: Path) -> None:
+    """Exige reimagine/thin-slices.yaml quando a fase explícita é handoff."""
+    (isolated_order_release / "reimagine" / "thin-slices.yaml").unlink()
+
+    report = ledger_check.check_reforge_dir(isolated_order_release, phase="handoff")
+    assert report.passed is False
+    assert "MISSING_FILE" in _error_codes(report)
+
+
+def test_invariant_6_unmapped_legacy_column_and_precision_loss_block(
+    isolated_order_release: Path,
+) -> None:
+    """Bloqueia UNMAPPED_LEGACY_COLUMN, DATA_PRECISION_LOSS e INVALID_LINEAGE_TARGET."""
+    _populate_v2_data_and_slices(isolated_order_release)
+    tm_path = isolated_order_release / "reimagine" / "target-data-model.yaml"
+    tm = read_yaml_file(tm_path)
+
+    # 1. Remove linhagem de tb_clientes.vl_limite -> UNMAPPED_LEGACY_COLUMN.
+    tm["column_lineage"] = [
+        c
+        for c in tm["column_lineage"]
+        if not (c.get("legacy_table") == "tb_clientes" and c.get("legacy_column") == "vl_limite")
+    ]
+    # 2. Estreita tamanho de customers.legal_name (120 -> 60) sem DIV -> DATA_PRECISION_LOSS.
+    tm["tables"][0]["columns"][1]["length"] = 60
+    # 3. Aponta linhagem para coluna destino inexistente -> INVALID_LINEAGE_TARGET.
+    tm["column_lineage"].append(
+        {
+            "legacy_table": None,
+            "legacy_column": None,
+            "verdict": "NEW_FIELD",
+            "target_table": "orders",
+            "target_column": "ghost_column",
+            "rationale": "Teste de destino inexistente.",
+        }
+    )
+    write_yaml_file(tm_path, tm)
+
+    report = ledger_check.check_reforge_dir(isolated_order_release, phase="all")
+    assert report.passed is False
+    codes = _error_codes(report)
+    assert "UNMAPPED_LEGACY_COLUMN" in codes
+    assert "DATA_PRECISION_LOSS" in codes
+    assert "INVALID_LINEAGE_TARGET" in codes
+
+
+def test_invariant_6_precision_narrowing_allowed_with_documented_divergence(
+    isolated_order_release: Path,
+) -> None:
+    """Permite estreitamento de tamanho/precisão quando acompanhado de DIV-NNN documentado."""
+    _populate_v2_data_and_slices(isolated_order_release)
+    tm_path = isolated_order_release / "reimagine" / "target-data-model.yaml"
+    tm = read_yaml_file(tm_path)
+    tm["tables"][0]["columns"][1]["length"] = 80
+    for entry in tm["column_lineage"]:
+        if entry.get("legacy_column") == "nm_cliente":
+            entry["intended_divergence_id"] = "DIV-001"
+    write_yaml_file(tm_path, tm)
+
+    report = ledger_check.check_reforge_dir(isolated_order_release, phase="all")
+    assert report.passed is True, report.errors
+
+
+def test_invariant_6_unapproved_data_retirement_blocks(isolated_order_release: Path) -> None:
+    """Bloqueia UNAPPROVED_DATA_RETIREMENT quando RETIRE_DATA não possui approved_by."""
+    _populate_v2_data_and_slices(isolated_order_release)
+    tm_path = isolated_order_release / "reimagine" / "target-data-model.yaml"
+    tm = read_yaml_file(tm_path)
+    for entry in tm["column_lineage"]:
+        if entry.get("verdict") == "RETIRE_DATA":
+            entry.pop("approved_by", None)
+    write_yaml_file(tm_path, tm)
+
+    report = ledger_check.check_reforge_dir(isolated_order_release, phase="all")
+    assert report.passed is False
+    assert "UNAPPROVED_DATA_RETIREMENT" in _error_codes(report)
+
+
+def test_invariant_7_invalid_column_ref_and_orphan_foreign_key_block(
+    isolated_order_release: Path,
+) -> None:
+    """Bloqueia INVALID_MODEL_COLUMN_REF, ORPHAN_FOREIGN_KEY e ORPHAN_VIEW_SOURCE."""
+    _populate_v2_data_and_slices(isolated_order_release)
+    tm_path = isolated_order_release / "reimagine" / "target-data-model.yaml"
+    tm = read_yaml_file(tm_path)
+    tm["tables"][0]["indexes"][0]["columns"] = ["missing_col"]
+    tm["tables"][1]["foreign_keys"][0]["ref_table"] = "ghost_customers"
+    tm["views_and_projections"][0]["source_tables"].append("nonexistent_table")
+    write_yaml_file(tm_path, tm)
+
+    report = ledger_check.check_reforge_dir(isolated_order_release, phase="all")
+    assert report.passed is False
+    codes = _error_codes(report)
+    assert "INVALID_MODEL_COLUMN_REF" in codes
+    assert "ORPHAN_FOREIGN_KEY" in codes
+    assert "ORPHAN_VIEW_SOURCE" in codes
+
+
+def test_invariant_7_external_boundary_fk_is_allowed(isolated_order_release: Path) -> None:
+    """Permite FK apontando para tabela externa quando external_boundary=true."""
+    _populate_v2_data_and_slices(isolated_order_release)
+    tm_path = isolated_order_release / "reimagine" / "target-data-model.yaml"
+    tm = read_yaml_file(tm_path)
+    tm["tables"][1]["foreign_keys"].append(
+        {
+            "name": "fk_orders_external_erp",
+            "columns": ["customer_id"],
+            "ref_table": "erp_external_accounts",
+            "ref_columns": ["id"],
+            "external_boundary": True,
+        }
+    )
+    write_yaml_file(tm_path, tm)
+
+    report = ledger_check.check_reforge_dir(isolated_order_release, phase="all")
+    assert report.passed is True, report.errors
+
+
+def test_invariant_8_thin_slices_foundation_cycle_and_coverage_checks(
+    isolated_order_release: Path,
+) -> None:
+    """Bloqueia MISSING_FOUNDATION_SLICE, SLICE_DEPENDENCY_CYCLE, RULE/WORKSPACE/TABLE_UNASSIGNED e RETIRED_RULE_IN_SLICE."""
+    _populate_v2_data_and_slices(isolated_order_release)
+    ts_path = isolated_order_release / "reimagine" / "thin-slices.yaml"
+    ts = read_yaml_file(ts_path)
+
+    # Remove kind=foundation, cria ciclo 001 <-> 002, omite SH-001, WS-001 e tabela customers, inclui BR-003 (RETIRE).
+    ts["slices"] = [
+        {
+            "id": "001-order-release",
+            "order": 1,
+            "kind": "feature",
+            "title": "Fatia 1 com ciclo",
+            "bounded_context": "order_release",
+            "delivery_scope": "full_stack",
+            "dependencies": ["002-billing"],
+            "workspace_ids": [],
+            "rule_ids": ["BR-001", "BR-003"],
+            "owned_tables": ["orders"],
+            "definition_of_done": ["Testes verdes."],
+        },
+        {
+            "id": "002-billing",
+            "order": 2,
+            "kind": "feature",
+            "title": "Fatia 2 com ciclo",
+            "bounded_context": "billing",
+            "delivery_scope": "backend_only",
+            "dependencies": ["001-order-release"],
+            "workspace_ids": [],
+            "rule_ids": ["BR-002"],
+            "owned_tables": [],
+            "definition_of_done": ["Testes verdes."],
+        },
+    ]
+    write_yaml_file(ts_path, ts)
+
+    report = ledger_check.check_reforge_dir(isolated_order_release, phase="all")
+    assert report.passed is False
+    codes = _error_codes(report)
+    assert "MISSING_FOUNDATION_SLICE" in codes
+    assert "SLICE_DEPENDENCY_CYCLE" in codes
+    assert "RULE_UNASSIGNED_TO_SLICE" in codes
+    assert "RETIRED_RULE_IN_SLICE" in codes
+    assert "WORKSPACE_UNASSIGNED_TO_SLICE" in codes
+    assert "TABLE_UNASSIGNED_TO_SLICE" in codes
+
+
+def test_invariant_8_orphan_state_in_machine_and_missing_feature_scenario_block(
+    isolated_order_release: Path,
+) -> None:
+    """Bloqueia ORPHAN_STATE_IN_MACHINE e MISSING_FEATURE_SCENARIO/MISSING_FEATURE_FILE."""
+    _populate_v2_data_and_slices(isolated_order_release)
+
+    # Adiciona estado inalcançável na máquina de estado.
+    ledger_path = isolated_order_release / "discovery" / "rule-ledger.yaml"
+    ledger = read_yaml_file(ledger_path)
+    ledger["state_machines"][0]["states"].append("ZOMBIE_STATE")
+    write_yaml_file(ledger_path, ledger)
+
+    # Altera cenário listado em parity-matrix.yaml para nome inexistente no .feature real.
+    parity_path = isolated_order_release / "verification" / "parity-matrix.yaml"
+    parity = read_yaml_file(parity_path)
+    parity["coverage"][0]["scenarios"].append("Cenario fantasma inexistente no Gherkin")
+    parity["coverage"][2]["feature_file"] = "verification/parity-tests/99-nonexistent.feature"
+    write_yaml_file(parity_path, parity)
+
+    report = ledger_check.check_reforge_dir(isolated_order_release, phase="all")
+    assert report.passed is False
+    codes = _error_codes(report)
+    assert "ORPHAN_STATE_IN_MACHINE" in codes
+    assert "MISSING_FEATURE_SCENARIO" in codes
+    assert "MISSING_FEATURE_FILE" in codes
+

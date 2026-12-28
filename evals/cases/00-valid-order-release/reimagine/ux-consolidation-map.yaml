@@ -1,35 +1,46 @@
 version: 1
+navigation_shell: sidebar
+ux_profile: modern-saas
 workspaces:
   - id: WS-001
-    name: "Workspace de Liberacao de Pedidos"
+    name: "Central de Liberacao de Pedidos"
+    route: "/pedidos"
     primary_object: "Order"
     replaces_legacy_screens: ["SCR-001", "SCR-002", "SCR-003", "SCR-004", "SCR-005", "SCR-006"]
     absorbs_shadow_it: ["SH-001"]
     layout_pattern: "master-detail-with-risk-drawer"
-    density_modes: ["compact", "comfortable"]
-    keyboard_shortcuts:
-      - key: "F2"
-        action: "inline_edit_discount"
-        browser_conflict_mitigation: "preventDefault dentro da celula da grade"
-      - key: "Ctrl+Enter"
-        action: "approve_order"
-        browser_conflict_mitigation: "preventDefault com escopo restrito ao workspace ativo"
-      - key: "Ctrl+K"
-        action: "open_command_palette"
-        browser_conflict_mitigation: "preventDefault bloqueando busca do navegador com fallback Alt+K"
-      - key: "Ctrl+F"
-        action: "focus_order_search"
-        browser_conflict_mitigation: "preventDefault redirecionando foco para o filtro estruturado da grade"
-      - key: "?"
-        action: "toggle_shortcut_cheatsheet"
-        browser_conflict_mitigation: "ignorado em campos de texto; abre cola rapida de atalhos"
+    design_system_ref: "reimagine/DESIGN.md"
+    keyboard_shortcuts: []
+    views:
+      - id: "visao-geral"
+        route: "#/visao-geral"
+        title: "Visao Geral"
+        purpose: "Resumo executivo da operacao de liberacao com fila priorizada, volume pendente, exposicao de risco e margem media."
+        primary_actions:
+          - "Abrir fila de pedidos"
+          - "Atualizar indicadores"
+      - id: "liberacao-pedidos"
+        route: "#/pedidos"
+        title: "Liberacao de Pedidos"
+        purpose: "Fila consolidada de pedidos pendentes com painel lateral de risco de credito, inadimplencia, ajuste de desconto e aprovacao."
+        primary_actions:
+          - "Aprovar pedido"
+          - "Rejeitar pedido"
+          - "Ajustar desconto"
+      - id: "clientes-credito"
+        route: "#/clientes"
+        title: "Clientes & Credito"
+        purpose: "Consulta consolidada de limites de credito, saldo disponivel e titulos vencidos por cliente."
+        primary_actions:
+          - "Consultar titulos vencidos"
+          - "Filtrar clientes com atraso"
     rule_allocation:
       - rule_id: BR-001
-        target_surface: "WS-001.RiskPanel + ApproveCommand"
-        state_guard: "Botao/Atalho Ctrl+Enter exige role MANAGER se total > available_credit"
+        target_surface: "WS-001.RiskDrawer + ApproveAction"
+        state_guard: "Botao Aprovar exige perfil MANAGER quando net_total > available_credit; API retorna 403 ERR_MANAGER_APPROVAL_REQUIRED"
       - rule_id: BR-002
-        target_surface: "WS-001.OverdueBadge + RiskPanel"
-        state_guard: "Bloqueia comando Aprovar sem justificativa financeira quando max_overdue_days > 15"
+        target_surface: "WS-001.OverdueAlert + RiskDrawer"
+        state_guard: "Bloqueia comando Aprovar sem justificativa financeira >= 10 caracteres quando max_overdue_days > 15; API retorna 422 ERR_FINANCIAL_OVERRIDE_REQUIRED"
       - rule_id: SH-001
-        target_surface: "WS-001.MarginBreakdownColumn"
-        state_guard: "Calculo read-only em tempo real a partir dos custos da linha"
+        target_surface: "WS-001.MarginBreakdownPanel"
+        state_guard: "Calculo read-only deterministico em tempo real a partir de net_total, cost_total, freight e commission"

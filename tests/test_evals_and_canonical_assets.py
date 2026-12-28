@@ -1,36 +1,38 @@
-"""Testes da suíte de calibração evals/, ativos canônicos .reforge/ e protótipo clicável."""
+"""Testes da suíte de calibração evals/, ativos canônicos .reforge/ e protótipo multi-view."""
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
 import yaml
 
+from codesteer_reforge import __version__
 from codesteer_reforge.eval_runner import run_eval_suite
-from tests.conftest import CANONICAL_REFORGE_DIR, EVALS_DIR, EXAMPLE_ORDER_RELEASE_DIR
+from scripts.prototype_check import check_prototype
+from tests.conftest import (
+    CANONICAL_REFORGE_DIR,
+    EVALS_DIR,
+    EXAMPLE_ORDER_RELEASE_DIR,
+    REPO_ROOT,
+)
 
 EXPECTED_SKILLS: frozenset[str] = frozenset(
     {
-        "reforge-init",
         "reforge-orchestrator",
-        "cartographer",
-        "rule-excavator",
+        "legacy-excavator",
         "context-interviewer",
-        "flow-synthesizer",
-        "value-curator",
-        "ux-consolidator",
-        "interaction-designer",
-        "target-architect",
+        "system-architect",
+        "ux-reimaginer",
         "parity-architect",
-        "slice-packager",
     }
 )
 
 EXPECTED_JUDGES: frozenset[str] = frozenset(
     {
         "chesterton-sentinel",
-        "ux-ergonomics-judge",
+        "ux-quality-judge",
     }
 )
 
@@ -39,6 +41,18 @@ HARNESS_LOCKIN_PATTERN: re.Pattern[str] = re.compile(
     r"\b(squad-codesteer|codesteer\s+squad|export-squad|next_squad_stage|"
     r"speckit|spec-kit|bmad|taskmaster|task-master|gastown|superpowers|"
     r"aider|cline|roo-code|devin|windsurf|openspec|claude-flow|crewai|autogen|langgraph)\b",
+    re.IGNORECASE,
+)
+
+# Garante que skills e juízes canônicos são 100% agnósticos de modelo LLM.
+MODEL_LOCKIN_PATTERN: re.Pattern[str] = re.compile(
+    r"\b(claude|sonnet|opus|gpt-4|gpt-5|gemini|deepseek)\b",
+    re.IGNORECASE,
+)
+
+# Impede regressão para o subcomando inexistente `scripts.trace record`.
+BROKEN_TRACE_RECORD_PATTERN: re.Pattern[str] = re.compile(
+    r"scripts\.trace\s+record",
     re.IGNORECASE,
 )
 
@@ -53,18 +67,18 @@ def _parse_frontmatter(markdown_path: Path) -> dict:
     return data
 
 
-def test_eval_suite_passes_all_six_calibration_cases() -> None:
-    """Executa run_eval_suite() sobre evals/cases/ e garante 6/6 casos aprovados sem falso positivo."""
+def test_eval_suite_passes_all_seven_calibration_cases() -> None:
+    """Executa run_eval_suite() sobre evals/cases/ e garante 7/7 casos v2 aprovados sem falso positivo."""
     report = run_eval_suite(EVALS_DIR)
 
     assert report.passed is True
-    assert report.total_cases == 6
-    assert report.passed_cases == 6
+    assert report.total_cases == 7
+    assert report.passed_cases == 7
     assert report.failed_cases == 0
 
     by_id = {result.case_id: result for result in report.results}
 
-    # Caso 00: válido, PASS sem falsos bloqueios.
+    # Caso 00: válido v2, PASS sem falsos bloqueios.
     case_00 = by_id["00-valid-order-release"]
     assert case_00.actual_verdict == "PASS"
     assert case_00.triggered_detectors == []
@@ -82,14 +96,14 @@ def test_eval_suite_passes_all_six_calibration_cases() -> None:
     assert any("UNRESOLVED_GAP" in msg for msg in case_02.findings_by_detector["ledger_check"])
     assert any("INVALID_STATE_GUARD" in msg for msg in case_02.findings_by_detector["chesterton-sentinel"])
 
-    # Caso 03: regressão KLM, ausência de compact e conflitos de atalho -> BLOCK.
+    # Caso 03: regressão KLM, screen_switches e atalhos reservados sem mitigação -> BLOCK.
     case_03 = by_id["03-planted-klm-regression-and-shortcut-conflict"]
     assert case_03.actual_verdict == "BLOCK"
     assert set(case_03.expected_detectors).issubset(set(case_03.triggered_detectors))
-    assert any("KLM_REGRESSION" in msg for msg in case_03.findings_by_detector["ux-ergonomics-judge"])
+    assert any("KLM_REGRESSION" in msg for msg in case_03.findings_by_detector["ux-quality-judge"])
     assert any(
         "UNMITIGATED_BROWSER_SHORTCUT" in msg
-        for msg in case_03.findings_by_detector["ux-ergonomics-judge"]
+        for msg in case_03.findings_by_detector["ux-quality-judge"]
     )
 
     # Caso 04: autoridade epistêmica inferred em CONFIRMED, unknown reaberto e dependência transitiva -> BLOCK.
@@ -101,15 +115,28 @@ def test_eval_suite_passes_all_six_calibration_cases() -> None:
     assert any("REOPENED_UNKNOWN" in msg for msg in ledger_04)
     assert any("DEPENDENCY_UNRESOLVED_GAP" in msg for msg in ledger_04)
 
-    # Caso 05: slop no protótipo (CDN, WCAG AA < 4.5:1, ausência de compact/teclado, SH-001 ausente) -> BLOCK.
+    # Caso 05: slop no protótipo v2 (CDN, WCAG AA < 4.5:1, Spec Slop visível, SH-001 ausente) -> BLOCK.
     case_05 = by_id["05-planted-prototype-slop-and-accessibility-defect"]
     assert case_05.actual_verdict == "BLOCK"
     assert set(case_05.expected_detectors).issubset(set(case_05.triggered_detectors))
     proto_05 = case_05.findings_by_detector["prototype_check"]
     assert any("PROTO_EXTERNAL_ASSET" in msg for msg in proto_05)
     assert any("PROTO_CONTRAST_FAILURE" in msg for msg in proto_05)
-    assert any("PROTO_MISSING_DENSITY_COMPACT" in msg for msg in proto_05)
+    assert any("PROTO_VISIBLE_SPEC_SLOP" in msg for msg in proto_05)
     assert any("PROTO_MISSING_SHADOW_IT" in msg for msg in proto_05)
+
+    # Caso 06: defeitos críticos de banco de dados (Invariantes 6 e 7) -> BLOCK.
+    case_06 = by_id["06-planted-database-lineage-and-fk-defect"]
+    assert case_06.actual_verdict == "BLOCK"
+    assert set(case_06.expected_detectors).issubset(set(case_06.triggered_detectors))
+    ledger_06 = case_06.findings_by_detector["ledger_check"]
+    assert any("UNMAPPED_LEGACY_COLUMN" in msg for msg in ledger_06)
+    assert any("DATA_PRECISION_LOSS" in msg for msg in ledger_06)
+    assert any("ORPHAN_FOREIGN_KEY" in msg for msg in ledger_06)
+    chesterton_06 = case_06.findings_by_detector["chesterton-sentinel"]
+    assert any("UNMAPPED_LEGACY_COLUMN" in msg for msg in chesterton_06)
+    assert any("DATA_PRECISION_LOSS" in msg for msg in chesterton_06)
+    assert any("ORPHAN_FOREIGN_KEY" in msg for msg in chesterton_06)
 
 
 def test_eval_case_02_detects_planted_defect_def_002c_undocumented_div_001() -> None:
@@ -127,10 +154,6 @@ def test_eval_case_02_detects_planted_defect_def_002c_undocumented_div_001() -> 
 
 def test_marketplace_plugin_manifests_are_valid_and_aligned() -> None:
     """Valida os manifestos nativos de marketplace (.claude-plugin, .codex-plugin e .cursor-plugin)."""
-    import json
-    from codesteer_reforge import __version__
-    from tests.conftest import REPO_ROOT
-
     plugin_files = (
         REPO_ROOT / ".claude-plugin" / "plugin.json",
         REPO_ROOT / ".codex-plugin" / "plugin.json",
@@ -154,8 +177,8 @@ def test_marketplace_plugin_manifests_are_valid_and_aligned() -> None:
     assert mp["plugins"][0]["name"] == "codesteer-reforge"
 
 
-def test_canonical_skills_and_judges_structure_frontmatter_and_harness_agnosticism() -> None:
-    """Audita as 12 skills e 2 juízes em .reforge/ quanto a catálogo, frontmatter e independência de harness."""
+def test_canonical_skills_and_judges_structure_frontmatter_and_agnosticism() -> None:
+    """Audita as 6 skills e 2 juízes v2 em .reforge/ quanto a catálogo, frontmatter e neutralidade."""
     skills_dir = CANONICAL_REFORGE_DIR / "skills"
     agents_dir = CANONICAL_REFORGE_DIR / "agents"
 
@@ -167,7 +190,7 @@ def test_canonical_skills_and_judges_structure_frontmatter_and_harness_agnostici
     discovered_judges = {entry.stem for entry in agents_dir.glob("*.md")}
     assert discovered_judges == EXPECTED_JUDGES
 
-    # Valida frontmatter YAML e ausência de lock-in em harnesses específicos nas 12 skills.
+    # Valida frontmatter YAML e ausência de lock-in em harnesses/modelos/comandos quebrados nas 6 skills.
     for skill_name in sorted(EXPECTED_SKILLS):
         skill_md = skills_dir / skill_name / "SKILL.md"
         fm = _parse_frontmatter(skill_md)
@@ -175,10 +198,11 @@ def test_canonical_skills_and_judges_structure_frontmatter_and_harness_agnostici
         assert isinstance(fm.get("description"), str) and len(fm["description"].strip()) >= 20
 
         content = skill_md.read_text(encoding="utf-8")
-        lockin_hits = HARNESS_LOCKIN_PATTERN.findall(content)
-        assert lockin_hits == [], f"Acoplamento a harness específico encontrado em {skill_md}: {lockin_hits}"
+        assert HARNESS_LOCKIN_PATTERN.findall(content) == [], f"Lock-in de harness em {skill_md}"
+        assert MODEL_LOCKIN_PATTERN.findall(content) == [], f"Lock-in de modelo LLM em {skill_md}"
+        assert BROKEN_TRACE_RECORD_PATTERN.findall(content) == [], f"Comando quebrado em {skill_md}"
 
-    # Valida frontmatter YAML (incluindo readonly: true) e independência nos 2 juízes.
+    # Valida frontmatter YAML (incluindo readonly: true) e neutralidade nos 2 juízes.
     for judge_name in sorted(EXPECTED_JUDGES):
         judge_md = agents_dir / f"{judge_name}.md"
         fm = _parse_frontmatter(judge_md)
@@ -187,33 +211,50 @@ def test_canonical_skills_and_judges_structure_frontmatter_and_harness_agnostici
         assert fm.get("readonly") is True, f"Juiz {judge_name} precisa declarar readonly: true"
 
         content = judge_md.read_text(encoding="utf-8")
-        lockin_hits = HARNESS_LOCKIN_PATTERN.findall(content)
-        assert lockin_hits == [], f"Acoplamento a harness específico encontrado em {judge_md}: {lockin_hits}"
+        assert HARNESS_LOCKIN_PATTERN.findall(content) == [], f"Lock-in de harness em {judge_md}"
+        assert MODEL_LOCKIN_PATTERN.findall(content) == [], f"Lock-in de modelo LLM em {judge_md}"
+        assert BROKEN_TRACE_RECORD_PATTERN.findall(content) == [], f"Comando quebrado em {judge_md}"
 
 
-def test_example_clickable_prototype_is_self_contained_and_sovereign_posture_compliant() -> None:
-    """Valida que prototype/index.html existe, é 100% autocontido (0 CDN) e cobre Postura Soberana."""
-    prototype_path = EXAMPLE_ORDER_RELEASE_DIR / "prototype" / "index.html"
-    assert prototype_path.is_file()
+def test_example_clickable_prototype_is_self_contained_and_modern_v2_compliant() -> None:
+    """Valida que o protótipo v2 é multi-arquivo, offline (0 CDN), strict-PASS e sem Spec Slop visível."""
+    prototype_dir = EXAMPLE_ORDER_RELEASE_DIR / "prototype"
+    for filename in ("index.html", "tokens.css", "components.css", "app_shell.js", "prototype-data.js"):
+        asset = prototype_dir / filename
+        assert asset.is_file(), f"Arquivo esperado do UI Foundation Kit ausente: {asset}"
+        content = asset.read_text(encoding="utf-8")
+        external_urls = re.findall(r"https?://", content, re.IGNORECASE)
+        assert external_urls == [], f"URL externa encontrada em {filename}: {external_urls}"
 
-    html = prototype_path.read_text(encoding="utf-8")
+    report = check_prototype(EXAMPLE_ORDER_RELEASE_DIR, strict=True)
+    assert report.passed is True, f"Erros no prototype-check --strict: {report.errors}"
+    assert report.errors == []
+    assert report.warnings == []
+    assert report.metrics["visible_spec_slop_hits"] == []
+    assert report.metrics["external_resources_count"] == 0
+    assert report.metrics["shadow_it_missing"] == []
+    assert report.metrics["missing_view_routes"] == []
 
-    # Proibição absoluta de recursos externos (scripts/CSS/fontes via CDN http:// ou https://).
-    external_urls = re.findall(r"https?://", html, re.IGNORECASE)
-    assert external_urls == [], f"Protótipo não é autocontido; URLs externas encontradas: {external_urls}"
+    html = (prototype_dir / "index.html").read_text(encoding="utf-8")
+    assert 'data-reforge-rule="' in html
+    assert 'data-reforge-shadow="SH-001"' in html
+    assert "data-reforge-inspector" in html
 
-    # Controles obrigatórios de Postura Soberana, teclado e rastreabilidade de regras.
-    required_tokens = [
-        "compact",
-        "comfortable",
-        "F2",
-        "Ctrl+Enter",
-        "BR-001",
-        "BR-002",
-        "SH-001",
-        "preventDefault",
-        "beforeunload",
-        "tabindex",
-    ]
-    for token in required_tokens:
-        assert token in html, f"Token obrigatório ausente no protótipo clicável: {token}"
+    # Remove bloco do inspetor e tags HTML/script/style para confirmar ausência de códigos internos no texto visível.
+    without_inspector = re.sub(
+        r"<aside[^>]*data-reforge-inspector[\s\S]*?</aside>",
+        "",
+        html,
+        flags=re.IGNORECASE,
+    )
+    without_code_blocks = re.sub(
+        r"<(script|style)[^>]*>[\s\S]*?</\1>",
+        "",
+        without_inspector,
+        flags=re.IGNORECASE,
+    )
+    visible_text = re.sub(r"<[^>]+>", " ", without_code_blocks)
+    for forbidden_visible in ("BR-001", "BR-002", "SH-001", "WS-001", "KLM:"):
+        assert forbidden_visible not in visible_text, (
+            f"Spec Slop '{forbidden_visible}' vazou para o texto visível fora do inspetor."
+        )

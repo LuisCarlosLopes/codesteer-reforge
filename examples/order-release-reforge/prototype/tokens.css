@@ -1,0 +1,140 @@
+/* CodeSteer Reforge v2 — Modern Task-First UI Foundation Kit
+ * Tokens semânticos 100% offline com contraste WCAG 2.1 AA (>= 4.5:1) verificado.
+ */
+
+:root {
+  /* Superfícies neutras equilibradas */
+  --bg-app: #f6f7f9;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f1f5f9;
+  --bg-hover: #eef2f7;
+  --bg-selected: #e0ebff;
+
+  /* Bordas */
+  --border: #e2e8f0;
+  --border-strong: #94a3b8;
+
+  /* Tipografia com contraste WCAG AA >= 4.5:1 */
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #526074;
+
+  /* Acento primário sóbrio */
+  --accent: #1d4ed8;
+  --accent-hover: #1e40af;
+  --accent-soft: #eff6ff;
+  --accent-text: #ffffff;
+
+  /* Estados semânticos com contraste >= 4.5:1 */
+  --ok-bg: #dcfce7;
+  --ok-text: #166534;
+  --ok-border: #86efac;
+
+  --warn-bg: #fef3c7;
+  --warn-text: #92400e;
+  --warn-border: #fcd34d;
+
+  --danger-bg: #fee2e2;
+  --danger-text: #991b1b;
+  --danger-border: #fca5a5;
+
+  --info-bg: #e0f2fe;
+  --info-text: #075985;
+  --info-border: #7dd3fc;
+
+  /* Escala de espaçamento (base 4/8px) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Raios limpos */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-pill: 9999px;
+
+  /* Elevações sutis */
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.1);
+  --shadow-drawer: -8px 0 28px rgba(15, 23, 42, 0.14);
+
+  /* Tipografia nativa sem CDN */
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+
+  /* Dimensões e ritmo do perfil padrão: modern-saas */
+  --sidebar-width: 248px;
+  --topbar-height: 56px;
+  --content-max-width: 1360px;
+  --content-pad: 24px;
+  --section-gap: 20px;
+  --card-pad: 16px;
+  --row-pad-y: 12px;
+  --row-pad-x: 16px;
+  --control-height: 36px;
+}
+
+/* Perfil: executive-clean — mais respiro visual e leitura panorâmica */
+[data-ux-profile="executive-clean"] {
+  --bg-app: #f8fafc;
+  --content-max-width: 1240px;
+  --content-pad: 32px;
+  --section-gap: 24px;
+  --card-pad: 20px;
+  --row-pad-y: 14px;
+  --row-pad-x: 18px;
+  --control-height: 38px;
+}
+
+/* Perfil: guided-workflow — foco sequencial sem distrações */
+[data-ux-profile="guided-workflow"] {
+  --content-max-width: 960px;
+  --content-pad: 28px;
+  --section-gap: 24px;
+  --card-pad: 20px;
+  --row-pad-y: 13px;
+  --row-pad-x: 16px;
+  --control-height: 40px;
+}
+
+/* Perfil: dense-operations — alta densidade informacional opcional */
+[data-ux-profile="dense-operations"] {
+  --sidebar-width: 224px;
+  --content-max-width: 100%;
+  --content-pad: 16px;
+  --section-gap: 12px;
+  --card-pad: 12px;
+  --row-pad-y: 7px;
+  --row-pad-x: 12px;
+  --control-height: 32px;
+  --text-base: 13px;
+}
+
+/* Alternância explícita de densidade quando opt-in em dense-operations */
+[data-ux-profile="dense-operations"][data-density="compact"] {
+  --row-pad-y: 6px;
+  --row-pad-x: 10px;
+  --card-pad: 12px;
+  --section-gap: 10px;
+  --text-base: 13px;
+}
+
+[data-ux-profile="dense-operations"][data-density="comfortable"] {
+  --row-pad-y: 11px;
+  --row-pad-x: 14px;
+  --card-pad: 16px;
+  --section-gap: 16px;
+  --text-base: 14px;
+}

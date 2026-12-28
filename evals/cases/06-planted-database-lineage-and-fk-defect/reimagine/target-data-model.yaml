@@ -1,0 +1,1022 @@
+version: 1
+project: legacy-b2b-erp
+sql_dialect: postgresql
+tables:
+- name: users
+  bounded_context: foundation
+  description: Usuarios autenticados e perfis RBAC do sistema modernizado.
+  primary_key:
+  - id
+  columns:
+  - name: id
+    logical_type: uuid
+    sql_type: UUID
+    nullable: false
+    description: Identificador unico do usuario.
+  - name: username
+    logical_type: string
+    sql_type: VARCHAR(60)
+    length: 60
+    nullable: false
+    description: Login corporativo unico.
+  - name: full_name
+    logical_type: string
+    sql_type: VARCHAR(120)
+    length: 120
+    nullable: false
+    description: Nome completo exibido em auditoria.
+  - name: role
+    logical_type: enum
+    sql_type: VARCHAR(24)
+    length: 24
+    nullable: false
+    allowed_values:
+    - ANALYST
+    - MANAGER
+    description: Papel de alcada comercial.
+  - name: is_active
+    logical_type: boolean
+    sql_type: BOOLEAN
+    nullable: false
+    default: true
+    description: Indica se o usuario esta ativo.
+  - name: created_at
+    logical_type: timestamp
+    sql_type: TIMESTAMPTZ
+    nullable: false
+    default: CURRENT_TIMESTAMP
+    description: Data e hora UTC de criacao do usuario.
+  unique_constraints:
+  - name: uq_users_username
+    columns:
+    - username
+  check_constraints:
+  - name: chk_users_role
+    expression: role IN ('ANALYST', 'MANAGER')
+- name: customers
+  bounded_context: credit_risk
+  description: Cadastro de clientes B2B com controle de limite de credito.
+  primary_key:
+  - id
+  columns:
+  - name: id
+    logical_type: uuid
+    sql_type: UUID
+    nullable: false
+    description: Identificador unico do cliente.
+  - name: customer_code
+    logical_type: string
+    sql_type: VARCHAR(32)
+    length: 32
+    nullable: false
+    description: Codigo comercial do cliente no ERP.
+  - name: legal_name
+    logical_type: string
+    sql_type: VARCHAR(80)
+    length: 80
+    nullable: false
+    description: Razao social do cliente.
+  - name: tax_id
+    logical_type: string
+    sql_type: VARCHAR(18)
+    length: 18
+    nullable: false
+    description: CNPJ formatado do cliente.
+  - name: credit_limit_total
+    logical_type: decimal
+    sql_type: NUMERIC(14,2)
+    precision: 14
+    scale: 2
+    nullable: false
+    description: Limite total de credito aprovado.
+  - name: credit_limit_used
+    logical_type: decimal
+    sql_type: NUMERIC(14,2)
+    precision: 14
+    scale: 2
+    nullable: false
+    default: 0
+    description: Montante de credito atualmente consumido.
+  - name: is_active
+    logical_type: boolean
+    sql_type: BOOLEAN
+    nullable: false
+    default: true
+    description: Indica se o cliente esta ativo para faturamento.
+  - name: created_at
+    logical_type: timestamp
+    sql_type: TIMESTAMPTZ
+    nullable: false
+    default: CURRENT_TIMESTAMP
+    description: Data e hora UTC de cadastro.
+  unique_constraints:
+  - name: uq_customers_code
+    columns:
+    - customer_code
+  - name: uq_customers_tax_id
+    columns:
+    - tax_id
+  check_constraints:
+  - name: chk_customers_credit_non_negative
+    expression: credit_limit_total >= 0 AND credit_limit_used >= 0
+- name: orders
+  bounded_context: order_release
+  description: Agregado principal de pedidos em fluxo de liberacao comercial e financeira.
+  primary_key:
+  - id
+  columns:
+  - name: id
+    logical_type: uuid
+    sql_type: UUID
+    nullable: false
+    description: Identificador interno do pedido.
+  - name: order_number
+    logical_type: string
+    sql_type: VARCHAR(32)
+    length: 32
+    nullable: false
+    description: Numero comercial legivel do pedido.
+  - name: customer_id
+    logical_type: uuid
+    sql_type: UUID
+    nullable: false
+    description: Cliente comprador.
+  - name: status
+    logical_type: enum
+    sql_type: VARCHAR(24)
+    length: 24
+    nullable: false
+    default: PENDING_RELEASE
+    allowed_values:
+    - PENDING_RELEASE
+    - APPROVED
+    - REJECTED
+    description: Estado formal da maquina de estados Order.
+  - name: gross_total
+    logical_type: decimal
+    sql_type: NUMERIC(14,2)
+    precision: 14
+    scale: 2
+    nullable: false
+    description: Valor bruto somado dos itens do pedido.
+  - name: discount_pct
+    logical_type: decimal
+    sql_type: NUMERIC(5,2)
+    precision: 5
+    scale: 2
+    nullable: false
+    default: 0
+    description: Percentual de desconto comercial aplicado (0 a 40).
+  - name: net_total
+    logical_type: decimal
+    sql_type: NUMERIC(10,2)
+    precision: 10
+    scale: 2
+    nullable: false
+    derived_formula: round(gross_total * (1 - discount_pct / 100), 2)
+    description: Valor liquido apos desconto (CALC-001).
+  - name: cost_total
+    logical_type: decimal
+    sql_type: NUMERIC(14,2)
+    precision: 14
+    scale: 2
+    nullable: false
+    description: Custo total das mercadorias.
+  - name: freight
+    logical_type: decimal
+    sql_type: NUMERIC(14,2)
+    precision: 14
+    scale: 2
+    nullable: false
+    default: 0
+    description: Custo de frete alocado ao pedido.
+  - name: commission
+    logical_type: decimal
+    sql_type: NUMERIC(14,2)
+    precision: 14
+    scale: 2
+    nullable: false
+    default: 0
+    derived_formula: round(net_total * 0.05, 2)
+    description: Comissao comercial calculada em 5% do valor liquido (CALC-002).
+  - name: net_margin_pct
+    logical_type: decimal
+    sql_type: NUMERIC(6,2)
+    precision: 6
+    scale: 2
+    nullable: false
+    derived_formula: round(((net_total - cost_total - freight - commission) / net_total)
+      * 100, 2)
+    description: Snapshot auditavel de margem liquida percentual (CALC-003 / SH-001).
+  - name: requires_financial_override
+    logical_type: boolean
+    sql_type: BOOLEAN
+    nullable: false
+    default: false
+    description: Indica exigencia de justificativa financeira por atraso > 15 dias
+      (BR-002).
+  - name: financial_override_reason
+    logical_type: text
+    sql_type: TEXT
+    nullable: true
+    description: Justificativa financeira registrada na liberacao com pendencia.
+  - name: approved_by_user_id
+    logical_type: uuid
+    sql_type: UUID
+    nullable: true
+    description: Usuario responsavel pela aprovacao.
+  - name: approved_by_role
+    logical_type: enum
+    sql_type: VARCHAR(24)
+    length: 24
+    nullable: true
+    allowed_values:
+    - ANALYST
+    - MANAGER
+    description: Papel do usuario no momento exato da aprovacao (BR-001).
+  - name: approved_at
+    logical_type: timestamp
+    sql_type: TIMESTAMPTZ
+    nullable: true
+    description: Timestamp UTC da aprovacao.
+  - name: rejected_by_user_id
+    logical_type: uuid
+    sql_type: UUID
+    nullable: true
+    description: Usuario responsavel pela rejeicao do pedido.
+  - name: rejection_reason
+    logical_type: text
+    sql_type: TEXT
+    nullable: true
+    description: Motivo obrigatorio (>= 10 caracteres) da rejeicao.
+  - name: rejected_at
+    logical_type: timestamp
+    sql_type: TIMESTAMPTZ
+    nullable: true
+    description: Timestamp UTC da rejeicao.
+  - name: version
+    logical_type: integer
+    sql_type: INTEGER
+    nullable: false
+    default: 1
+    description: Controle de concorrencia otimista.
+  - name: created_at
+    logical_type: timestamp
+    sql_type: TIMESTAMPTZ
+    nullable: false
+    default: CURRENT_TIMESTAMP
+    description: Timestamp UTC de criacao do pedido.
+  - name: updated_at
+    logical_type: timestamp
+    sql_type: TIMESTAMPTZ
+    nullable: false
+    default: CURRENT_TIMESTAMP
+    description: Timestamp UTC da ultima atualizacao.
+  - name: department_id
+    logical_type: uuid
+    sql_type: UUID
+    nullable: true
+    description: Referencia plantada para tabela inexistente (DEF-006C).
+  foreign_keys:
+  - name: fk_orders_customer
+    columns:
+    - customer_id
+    ref_table: customers
+    ref_columns:
+    - id
+    on_delete: RESTRICT
+  - name: fk_orders_approved_by
+    columns:
+    - approved_by_user_id
+    ref_table: users
+    ref_columns:
+    - id
+    on_delete: RESTRICT
+  - name: fk_orders_rejected_by
+    columns:
+    - rejected_by_user_id
+    ref_table: users
+    ref_columns:
+    - id
+    on_delete: RESTRICT
+  - name: fk_orders_non_existent_departments
+    columns:
+    - department_id
+    ref_table: non_existent_departments
+    ref_columns:
+    - id
+    on_delete: RESTRICT
+  unique_constraints:
+  - name: uq_orders_order_number
+    columns:
+    - order_number
+  check_constraints:
+  - name: chk_orders_status
+    expression: status IN ('PENDING_RELEASE', 'APPROVED', 'REJECTED')
+  - name: chk_orders_totals_positive
+    expression: gross_total > 0 AND net_total > 0 AND cost_total >= 0 AND freight
+      >= 0 AND commission >= 0
+  - name: chk_orders_discount_range
+    expression: discount_pct >= 0 AND discount_pct <= 40
+  indexes:
+  - name: idx_orders_status_created_at
+    columns:
+    - status
+    - created_at
+  - name: idx_orders_customer_id
+    columns:
+    - customer_id
+- name: order_items
+  bounded_context: order_release
+  description: Itens de produto vinculados ao pedido, preservando desconto por item
+    e estoque.
+  primary_key:
+  - id
+  columns:
+  - name: id
+    logical_type: uuid
+    sql_type: UUID
+    nullable: false
+    description: Identificador unico do item.
+  - name: order_id
+    logical_type: uuid
+    sql_type: UUID
+    nullable: false
+    description: Pedido proprietario do item.
+  - name: sku
+    logical_type: string
+    sql_type: VARCHAR(40)
+    length: 40
+    nullable: false
+    description: Codigo SKU do produto.
+  - name: description
+    logical_type: string
+    sql_type: VARCHAR(180)
+    length: 180
+    nullable: false
+    description: Descricao comercial do produto.
+  - name: quantity
+    logical_type: integer
+    sql_type: INTEGER
+    nullable: false
+    description: Quantidade solicitada.
+  - name: unit_price
+    logical_type: decimal
+    sql_type: NUMERIC(14,2)
+    precision: 14
+    scale: 2
+    nullable: false
+    description: Preco unitario bruto.
+  - name: unit_cost
+    logical_type: decimal
+    sql_type: NUMERIC(14,2)
+    precision: 14
+    scale: 2
+    nullable: false
+    description: Custo unitario da mercadoria.
+  - name: item_discount_pct
+    logical_type: decimal
+    sql_type: NUMERIC(5,2)
+    precision: 5
+    scale: 2
+    nullable: false
+    default: 0
+    description: Desconto percentual concedido na linha do item.
+  - name: stock_available
+    logical_type: integer
+    sql_type: INTEGER
+    nullable: false
+    default: 0
+    description: Saldo disponivel em estoque no momento da analise.
+  foreign_keys:
+  - name: fk_order_items_order
+    columns:
+    - order_id
+    ref_table: orders
+    ref_columns:
+    - id
+    on_delete: CASCADE
+  check_constraints:
+  - name: chk_order_items_quantity_positive
+    expression: quantity > 0 AND item_discount_pct >= 0 AND item_discount_pct <= 40
+  indexes:
+  - name: idx_order_items_order_id
+    columns:
+    - order_id
+- name: receivables
+  bounded_context: credit_risk
+  description: Titulos financeiros a receber usados na verificacao de inadimplencia
+    (BR-002).
+  primary_key:
+  - id
+  columns:
+  - name: id
+    logical_type: uuid
+    sql_type: UUID
+    nullable: false
+    description: Identificador unico do titulo.
+  - name: customer_id
+    logical_type: uuid
+    sql_type: UUID
+    nullable: false
+    description: Cliente devedor do titulo.
+  - name: document_number
+    logical_type: string
+    sql_type: VARCHAR(40)
+    length: 40
+    nullable: false
+    description: Numero da duplicata ou boleto.
+  - name: due_date
+    logical_type: date
+    sql_type: DATE
+    nullable: false
+    description: Data de vencimento.
+  - name: amount
+    logical_type: decimal
+    sql_type: NUMERIC(14,2)
+    precision: 14
+    scale: 2
+    nullable: false
+    description: Valor nominal em aberto.
+  - name: status
+    logical_type: enum
+    sql_type: VARCHAR(20)
+    length: 20
+    nullable: false
+    allowed_values:
+    - OPEN
+    - OVERDUE
+    - PAID
+    - CANCELLED
+    description: Situacao financeira do titulo.
+  - name: overdue_days
+    logical_type: integer
+    sql_type: INTEGER
+    nullable: false
+    default: 0
+    description: Dias corridos de atraso.
+  foreign_keys:
+  - name: fk_receivables_customer
+    columns:
+    - customer_id
+    ref_table: customers
+    ref_columns:
+    - id
+    on_delete: RESTRICT
+  unique_constraints:
+  - name: uq_receivables_document_number
+    columns:
+    - document_number
+  check_constraints:
+  - name: chk_receivables_amount_and_days
+    expression: amount > 0 AND overdue_days >= 0
+  indexes:
+  - name: idx_receivables_customer_status
+    columns:
+    - customer_id
+    - status
+- name: domain_outbox
+  bounded_context: foundation
+  description: Tabela de outbox transacional para publicacao confiavel do evento OrderApproved
+    (INT-001).
+  primary_key:
+  - id
+  columns:
+  - name: id
+    logical_type: uuid
+    sql_type: UUID
+    nullable: false
+    description: Identificador unico do evento no outbox.
+  - name: aggregate_type
+    logical_type: string
+    sql_type: VARCHAR(64)
+    length: 64
+    nullable: false
+    description: 'Nome do agregado emissor (ex.: Order).'
+  - name: aggregate_id
+    logical_type: uuid
+    sql_type: UUID
+    nullable: false
+    description: ID do agregado emissor.
+  - name: event_type
+    logical_type: string
+    sql_type: VARCHAR(80)
+    length: 80
+    nullable: false
+    description: 'Tipo do evento (ex.: OrderApproved).'
+  - name: payload
+    logical_type: json
+    sql_type: JSONB
+    nullable: false
+    description: Carga estruturada conforme events.schema.json.
+  - name: status
+    logical_type: enum
+    sql_type: VARCHAR(20)
+    length: 20
+    nullable: false
+    default: PENDING
+    allowed_values:
+    - PENDING
+    - PUBLISHED
+    - FAILED
+    description: Situacao de entrega do evento.
+  - name: created_at
+    logical_type: timestamp
+    sql_type: TIMESTAMPTZ
+    nullable: false
+    default: CURRENT_TIMESTAMP
+    description: Timestamp UTC de gravacao no outbox.
+  - name: published_at
+    logical_type: timestamp
+    sql_type: TIMESTAMPTZ
+    nullable: true
+    description: Timestamp UTC de publicacao confirmada.
+  check_constraints:
+  - name: chk_domain_outbox_status
+    expression: status IN ('PENDING', 'PUBLISHED', 'FAILED')
+  indexes:
+  - name: idx_domain_outbox_status_created
+    columns:
+    - status
+    - created_at
+views_and_projections:
+- name: customers_credit_projection
+  kind: view
+  source_tables:
+  - customers
+  - receivables
+  refresh_strategy: Consulta em tempo real via view SQL.
+  sql_definition: "SELECT\n  c.id AS customer_id,\n  c.customer_code,\n  c.legal_name,\n\
+    \  c.credit_limit_total,\n  c.credit_limit_used,\n  (c.credit_limit_total - c.credit_limit_used)\
+    \ AS available_credit,\n  COALESCE(MAX(CASE WHEN r.status = 'OVERDUE' THEN r.overdue_days\
+    \ ELSE 0 END), 0) AS max_overdue_days,\n  COUNT(CASE WHEN r.status = 'OVERDUE'\
+    \ AND r.overdue_days > 15 THEN 1 END) AS critical_overdue_count,\n  COALESCE(SUM(CASE\
+    \ WHEN r.status = 'OVERDUE' THEN r.amount ELSE 0 END), 0) AS overdue_total_amount\n\
+    FROM customers c\nLEFT JOIN receivables r ON r.customer_id = c.id\nGROUP BY c.id,\
+    \ c.customer_code, c.legal_name, c.credit_limit_total, c.credit_limit_used\n"
+  columns:
+  - name: customer_id
+    logical_type: uuid
+    sql_type: UUID
+  - name: customer_code
+    logical_type: string
+    sql_type: VARCHAR(32)
+  - name: legal_name
+    logical_type: string
+    sql_type: VARCHAR(180)
+  - name: credit_limit_total
+    logical_type: decimal
+    sql_type: NUMERIC(14,2)
+  - name: credit_limit_used
+    logical_type: decimal
+    sql_type: NUMERIC(14,2)
+  - name: available_credit
+    logical_type: decimal
+    sql_type: NUMERIC(14,2)
+  - name: max_overdue_days
+    logical_type: integer
+    sql_type: INTEGER
+  - name: critical_overdue_count
+    logical_type: integer
+    sql_type: INTEGER
+  - name: overdue_total_amount
+    logical_type: decimal
+    sql_type: NUMERIC(14,2)
+- name: receivables_overdue_projection
+  kind: view
+  source_tables:
+  - receivables
+  - customers
+  refresh_strategy: Consulta em tempo real via view SQL para o Slide-Over Drawer (DIV-001).
+  sql_definition: "SELECT\n  r.id AS receivable_id,\n  r.customer_id,\n  c.legal_name\
+    \ AS customer_name,\n  r.document_number,\n  r.due_date,\n  r.overdue_days,\n\
+    \  r.amount,\n  r.status\nFROM receivables r\nJOIN customers c ON c.id = r.customer_id\n\
+    WHERE r.status = 'OVERDUE' AND r.overdue_days > 0\n"
+  columns:
+  - name: receivable_id
+    logical_type: uuid
+    sql_type: UUID
+  - name: customer_id
+    logical_type: uuid
+    sql_type: UUID
+  - name: customer_name
+    logical_type: string
+    sql_type: VARCHAR(180)
+  - name: document_number
+    logical_type: string
+    sql_type: VARCHAR(40)
+  - name: due_date
+    logical_type: date
+    sql_type: DATE
+  - name: overdue_days
+    logical_type: integer
+    sql_type: INTEGER
+  - name: amount
+    logical_type: decimal
+    sql_type: NUMERIC(14,2)
+  - name: status
+    logical_type: enum
+    sql_type: VARCHAR(20)
+column_lineage:
+- legacy_table: usr_acesso
+  legacy_column: usr_id
+  verdict: MAP_DIRECT
+  target_table: users
+  target_column: id
+  rationale: Preserva UUID de usuario como chave primaria.
+- legacy_table: usr_acesso
+  legacy_column: usr_login
+  verdict: MAP_DIRECT
+  target_table: users
+  target_column: username
+  rationale: Preserva login corporativo com mesmo tamanho VARCHAR(60).
+- legacy_table: usr_acesso
+  legacy_column: usr_nome
+  verdict: MAP_DIRECT
+  target_table: users
+  target_column: full_name
+  rationale: Preserva nome completo do operador.
+- legacy_table: usr_acesso
+  legacy_column: usr_perfil
+  verdict: MAP_DIRECT
+  target_table: users
+  target_column: role
+  rationale: Preserva papel de alcada ANALYST/MANAGER.
+- legacy_table: usr_acesso
+  legacy_column: usr_ativo
+  verdict: MAP_DIRECT
+  target_table: users
+  target_column: is_active
+  rationale: Preserva flag booleana de usuario ativo.
+- legacy_table: cli_cad
+  legacy_column: cli_id
+  verdict: MAP_DIRECT
+  target_table: customers
+  target_column: id
+  rationale: Preserva UUID do cliente.
+- legacy_table: cli_cad
+  legacy_column: cli_codigo
+  verdict: MAP_DIRECT
+  target_table: customers
+  target_column: customer_code
+  rationale: Preserva codigo comercial externo.
+- legacy_table: cli_cad
+  legacy_column: cli_razao_social
+  verdict: MAP_DIRECT
+  target_table: customers
+  target_column: legal_name
+  rationale: Preserva razao social com mesmo tamanho VARCHAR(180).
+- legacy_table: cli_cad
+  legacy_column: cli_cnpj
+  verdict: MAP_DIRECT
+  target_table: customers
+  target_column: tax_id
+  rationale: Preserva CNPJ com mesma mascara VARCHAR(18).
+- legacy_table: cli_cad
+  legacy_column: cli_limite_total
+  verdict: MAP_DIRECT
+  target_table: customers
+  target_column: credit_limit_total
+  rationale: Preserva limite total NUMERIC(14,2).
+- legacy_table: cli_cad
+  legacy_column: cli_limite_utilizado
+  verdict: MAP_DIRECT
+  target_table: customers
+  target_column: credit_limit_used
+  rationale: Preserva limite consumido NUMERIC(14,2).
+- legacy_table: cli_cad
+  legacy_column: cli_ativo
+  verdict: MAP_DIRECT
+  target_table: customers
+  target_column: is_active
+  rationale: Preserva status de ativacao do cliente.
+- legacy_table: ped_cab
+  legacy_column: ped_id
+  verdict: MAP_DIRECT
+  target_table: orders
+  target_column: id
+  rationale: Preserva identificador UUID do pedido.
+- legacy_table: ped_cab
+  legacy_column: ped_numero
+  verdict: MAP_DIRECT
+  target_table: orders
+  target_column: order_number
+  rationale: Preserva numero comercial do pedido.
+- legacy_table: ped_cab
+  legacy_column: cli_id
+  verdict: MAP_DIRECT
+  target_table: orders
+  target_column: customer_id
+  rationale: Preserva FK para cliente.
+- legacy_table: ped_cab
+  legacy_column: ped_status
+  verdict: MAP_DIRECT
+  target_table: orders
+  target_column: status
+  rationale: Preserva estados da maquina de estados Order.
+- legacy_table: ped_cab
+  legacy_column: ped_vlr_bruto
+  verdict: MAP_DIRECT
+  target_table: orders
+  target_column: gross_total
+  rationale: Preserva valor bruto NUMERIC(14,2).
+- legacy_table: ped_cab
+  legacy_column: ped_desc_pct
+  verdict: MAP_DIRECT
+  target_table: orders
+  target_column: discount_pct
+  rationale: Preserva percentual de desconto NUMERIC(5,2).
+- legacy_table: ped_cab
+  legacy_column: ped_vlr_liquido
+  verdict: MAP_DIRECT
+  target_table: orders
+  target_column: net_total
+  rationale: Preserva valor liquido NUMERIC(14,2) validado por CALC-001.
+- legacy_table: ped_cab
+  legacy_column: ped_custo_total
+  verdict: MAP_DIRECT
+  target_table: orders
+  target_column: cost_total
+  rationale: Preserva custo total NUMERIC(14,2).
+- legacy_table: ped_cab
+  legacy_column: ped_frete
+  verdict: MAP_DIRECT
+  target_table: orders
+  target_column: freight
+  rationale: Preserva valor do frete NUMERIC(14,2).
+- legacy_table: ped_cab
+  legacy_column: ped_comissao
+  verdict: MAP_DIRECT
+  target_table: orders
+  target_column: commission
+  rationale: Preserva comissao comercial NUMERIC(14,2) validada por CALC-002.
+- legacy_table: ped_cab
+  legacy_column: ped_override_fin
+  verdict: MAP_DIRECT
+  target_table: orders
+  target_column: requires_financial_override
+  rationale: Preserva flag de exigencia financeira (BR-002).
+- legacy_table: ped_cab
+  legacy_column: ped_justif_fin
+  verdict: MAP_DIRECT
+  target_table: orders
+  target_column: financial_override_reason
+  rationale: Preserva justificativa financeira completa em TEXT.
+- legacy_table: ped_cab
+  legacy_column: ped_aprov_usr_id
+  verdict: MAP_DIRECT
+  target_table: orders
+  target_column: approved_by_user_id
+  rationale: Preserva FK do aprovador.
+- legacy_table: ped_cab
+  legacy_column: ped_aprov_perfil
+  verdict: MAP_DIRECT
+  target_table: orders
+  target_column: approved_by_role
+  rationale: Preserva papel de alcada na aprovacao (BR-001).
+- legacy_table: ped_cab
+  legacy_column: ped_aprov_em
+  verdict: MAP_DIRECT
+  target_table: orders
+  target_column: approved_at
+  rationale: Preserva timestamp UTC da aprovacao.
+- legacy_table: ped_cab
+  legacy_column: ped_criado_em
+  verdict: MAP_DIRECT
+  target_table: orders
+  target_column: created_at
+  rationale: Preserva timestamp UTC de criacao do pedido.
+- legacy_table: ped_cab
+  legacy_column: ped_versao
+  verdict: MAP_DIRECT
+  target_table: orders
+  target_column: version
+  rationale: Preserva numero de versao para optimistic locking.
+- legacy_table: ped_item
+  legacy_column: item_id
+  verdict: MAP_DIRECT
+  target_table: order_items
+  target_column: id
+  rationale: Preserva UUID do item de pedido.
+- legacy_table: ped_item
+  legacy_column: ped_id
+  verdict: MAP_DIRECT
+  target_table: order_items
+  target_column: order_id
+  rationale: Preserva FK para orders.id.
+- legacy_table: ped_item
+  legacy_column: sku_cod
+  verdict: MAP_DIRECT
+  target_table: order_items
+  target_column: sku
+  rationale: Preserva codigo SKU VARCHAR(40).
+- legacy_table: ped_item
+  legacy_column: sku_desc
+  verdict: MAP_DIRECT
+  target_table: order_items
+  target_column: description
+  rationale: Preserva descricao comercial VARCHAR(180).
+- legacy_table: ped_item
+  legacy_column: qtd_pedida
+  verdict: MAP_DIRECT
+  target_table: order_items
+  target_column: quantity
+  rationale: Preserva quantidade inteira do item.
+- legacy_table: ped_item
+  legacy_column: vlr_unit
+  verdict: MAP_DIRECT
+  target_table: order_items
+  target_column: unit_price
+  rationale: Preserva preco unitario NUMERIC(14,2).
+- legacy_table: ped_item
+  legacy_column: custo_unit
+  verdict: MAP_DIRECT
+  target_table: order_items
+  target_column: unit_cost
+  rationale: Preserva custo unitario NUMERIC(14,2).
+- legacy_table: ped_item
+  legacy_column: saldo_estoque
+  verdict: MAP_DIRECT
+  target_table: order_items
+  target_column: stock_available
+  rationale: Preserva saldo de estoque do item.
+- legacy_table: fin_duplicatas
+  legacy_column: dup_id
+  verdict: MAP_DIRECT
+  target_table: receivables
+  target_column: id
+  rationale: Preserva UUID do titulo financeiro.
+- legacy_table: fin_duplicatas
+  legacy_column: cli_id
+  verdict: MAP_DIRECT
+  target_table: receivables
+  target_column: customer_id
+  rationale: Preserva FK para customers.id.
+- legacy_table: fin_duplicatas
+  legacy_column: dup_numero
+  verdict: MAP_DIRECT
+  target_table: receivables
+  target_column: document_number
+  rationale: Preserva numero da duplicata VARCHAR(40).
+- legacy_table: fin_duplicatas
+  legacy_column: dup_vencimento
+  verdict: MAP_DIRECT
+  target_table: receivables
+  target_column: due_date
+  rationale: Preserva data de vencimento.
+- legacy_table: fin_duplicatas
+  legacy_column: dup_valor
+  verdict: MAP_DIRECT
+  target_table: receivables
+  target_column: amount
+  rationale: Preserva valor em aberto NUMERIC(14,2).
+- legacy_table: fin_duplicatas
+  legacy_column: dup_status
+  verdict: MAP_DIRECT
+  target_table: receivables
+  target_column: status
+  rationale: Preserva status do titulo.
+- legacy_table: fin_duplicatas
+  legacy_column: dup_dias_atraso
+  verdict: MAP_DIRECT
+  target_table: receivables
+  target_column: overdue_days
+  rationale: Preserva contagem de dias de atraso (BR-002).
+- legacy_table: null
+  legacy_column: null
+  verdict: NEW_FIELD
+  target_table: orders
+  target_column: net_margin_pct
+  intended_divergence_id: DIV-002
+  rationale: Absorcao nativa da margem liquida calculada antes em planilha Excel (SH-001
+    / CALC-003).
+- legacy_table: null
+  legacy_column: null
+  verdict: NEW_FIELD
+  target_table: orders
+  target_column: rejected_by_user_id
+  rationale: Rastreabilidade de auditoria para transicao PENDING_RELEASE -> REJECTED.
+- legacy_table: null
+  legacy_column: null
+  verdict: NEW_FIELD
+  target_table: orders
+  target_column: rejection_reason
+  rationale: Motivo obrigatorio de rejeicao do pedido.
+- legacy_table: null
+  legacy_column: null
+  verdict: NEW_FIELD
+  target_table: orders
+  target_column: rejected_at
+  rationale: Timestamp UTC da rejeicao do pedido.
+- legacy_table: null
+  legacy_column: null
+  verdict: NEW_FIELD
+  target_table: orders
+  target_column: updated_at
+  rationale: Timestamp UTC de ultima atualizacao do registro.
+- legacy_table: null
+  legacy_column: null
+  verdict: NEW_FIELD
+  target_table: domain_outbox
+  target_column: payload
+  rationale: Entrega garantida do evento OrderApproved via outbox transacional (INT-001).
+seed_datasets:
+- table: users
+  description: Perfis padrao de homologacao para validar alcadas ANALYST e MANAGER.
+  rows:
+  - id: 11111111-1111-4111-8111-111111111101
+    username: ana.costa
+    full_name: Ana Costa
+    role: ANALYST
+    is_active: true
+  - id: 11111111-1111-4111-8111-111111111102
+    username: carlos.mendes
+    full_name: Carlos Mendes
+    role: MANAGER
+    is_active: true
+- table: customers
+  description: Clientes B2B representativos cobrindo credito normal, acima do limite
+    e inadimplencia.
+  rows:
+  - id: 22222222-2222-4222-8222-222222222201
+    customer_code: CLI-1041
+    legal_name: Comercial Atlantico Ltda
+    tax_id: 12.345.678/0001-90
+    credit_limit_total: 80000.0
+    credit_limit_used: 20000.0
+    is_active: true
+  - id: 22222222-2222-4222-8222-222222222202
+    customer_code: CLI-1042
+    legal_name: Distribuidora Horizonte S.A.
+    tax_id: 23.456.789/0001-01
+    credit_limit_total: 50000.0
+    credit_limit_used: 30000.0
+    is_active: true
+  - id: 22222222-2222-4222-8222-222222222203
+    customer_code: CLI-1043
+    legal_name: Industria Vale Verde Ltda
+    tax_id: 34.567.890/0001-12
+    credit_limit_total: 75000.0
+    credit_limit_used: 25000.0
+    is_active: true
+- table: receivables
+  description: Titulos a receber incluindo duplicata vencida ha 22 dias para validar
+    BR-002.
+  rows:
+  - id: 33333333-3333-4333-8333-333333333301
+    customer_id: 22222222-2222-4222-8222-222222222203
+    document_number: DUP-2026-8841
+    due_date: '2026-11-28'
+    amount: 6450.0
+    status: OVERDUE
+    overdue_days: 22
+  - id: 33333333-3333-4333-8333-333333333302
+    customer_id: 22222222-2222-4222-8222-222222222202
+    document_number: DUP-2026-9012
+    due_date: '2026-12-30'
+    amount: 14200.0
+    status: OPEN
+    overdue_days: 0
+- table: orders
+  description: Pedidos pendentes cobrindo aprovacao direta, alcada gerencial e pendencia
+    financeira.
+  rows:
+  - id: 44444444-4444-4444-8444-444444444401
+    order_number: PED-2026-1041
+    customer_id: 22222222-2222-4222-8222-222222222201
+    status: PENDING_RELEASE
+    gross_total: 20000.0
+    discount_pct: 5.0
+    net_total: 19000.0
+    cost_total: 12200.0
+    freight: 850.0
+    commission: 950.0
+    net_margin_pct: 26.32
+    requires_financial_override: false
+    version: 1
+  - id: 44444444-4444-4444-8444-444444444402
+    order_number: PED-2026-1042
+    customer_id: 22222222-2222-4222-8222-222222222202
+    status: PENDING_RELEASE
+    gross_total: 30000.0
+    discount_pct: 5.0
+    net_total: 28500.0
+    cost_total: 18400.0
+    freight: 1120.0
+    commission: 1425.0
+    net_margin_pct: 26.51
+    requires_financial_override: false
+    version: 1
+  - id: 44444444-4444-4444-8444-444444444403
+    order_number: PED-2026-1043
+    customer_id: 22222222-2222-4222-8222-222222222203
+    status: PENDING_RELEASE
+    gross_total: 12000.0
+    discount_pct: 0.0
+    net_total: 12000.0
+    cost_total: 7600.0
+    freight: 520.0
+    commission: 600.0
+    net_margin_pct: 27.33
+    requires_financial_override: true
+    version: 1

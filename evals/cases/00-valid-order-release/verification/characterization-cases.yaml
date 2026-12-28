@@ -1,0 +1,151 @@
+version: 1
+project: legacy-b2b-erp
+cases:
+  - id: CHAR-001
+    rule_id: BR-001
+    description: "Fronteira exata: net_total == available_credit permite aprovacao por ANALYST"
+    initial_state:
+      order_status: PENDING_RELEASE
+      net_total: 15000.00
+      available_credit: 15000.00
+      max_overdue_days: 0
+    command:
+      type: ApproveOrder
+      actor_role: ANALYST
+      financial_override_reason: null
+    expected:
+      allowed: true
+      final_status: APPROVED
+      approved_by_role: ANALYST
+      error_code: null
+      events: ["OrderApproved"]
+
+  - id: CHAR-002
+    rule_id: BR-001
+    description: "Um centavo acima do limite exige papel MANAGER"
+    initial_state:
+      order_status: PENDING_RELEASE
+      net_total: 15000.01
+      available_credit: 15000.00
+      max_overdue_days: 0
+    command:
+      type: ApproveOrder
+      actor_role: ANALYST
+      financial_override_reason: null
+    expected:
+      allowed: false
+      final_status: PENDING_RELEASE
+      approved_by_role: null
+      error_code: ERR_MANAGER_APPROVAL_REQUIRED
+      events: []
+
+  - id: CHAR-003
+    rule_id: BR-001
+    description: "MANAGER aprova pedido acima do limite disponivel"
+    initial_state:
+      order_status: PENDING_RELEASE
+      net_total: 28500.00
+      available_credit: 20000.00
+      max_overdue_days: 0
+    command:
+      type: ApproveOrder
+      actor_role: MANAGER
+      financial_override_reason: null
+    expected:
+      allowed: true
+      final_status: APPROVED
+      approved_by_role: MANAGER
+      error_code: null
+      events: ["OrderApproved"]
+
+  - id: CHAR-004
+    rule_id: BR-002
+    description: "Fronteira exata: max_overdue_days == 15 nao exige justificativa financeira"
+    initial_state:
+      order_status: PENDING_RELEASE
+      net_total: 12000.00
+      available_credit: 50000.00
+      max_overdue_days: 15
+    command:
+      type: ApproveOrder
+      actor_role: ANALYST
+      financial_override_reason: null
+    expected:
+      allowed: true
+      final_status: APPROVED
+      requires_financial_override: false
+      error_code: null
+      events: ["OrderApproved"]
+
+  - id: CHAR-005
+    rule_id: BR-002
+    description: "max_overdue_days == 16 bloqueia sem justificativa valida (>= 10 caracteres)"
+    initial_state:
+      order_status: PENDING_RELEASE
+      net_total: 12000.00
+      available_credit: 50000.00
+      max_overdue_days: 16
+    command:
+      type: ApproveOrder
+      actor_role: ANALYST
+      financial_override_reason: "ok"
+    expected:
+      allowed: false
+      final_status: PENDING_RELEASE
+      requires_financial_override: true
+      error_code: ERR_FINANCIAL_OVERRIDE_REQUIRED
+      events: []
+
+  - id: CHAR-006
+    rule_id: SH-001
+    description: "Formulas CALC-001, CALC-002 (HALF_UP) e CALC-003 identicas a planilha de referencia"
+    input:
+      gross_total: 20000.00
+      discount_pct: 5.00
+      cost_total: 12200.00
+      freight: 850.00
+    expected:
+      net_total: 19000.00
+      commission: 950.00
+      net_margin_pct: 26.32
+
+  - id: CHAR-007
+    rule_id: SH-001
+    description: "Recalculo deterministico CALC-001..003 apos ajustar desconto para 10.00%"
+    input:
+      gross_total: 20000.00
+      discount_pct: 10.00
+      cost_total: 12200.00
+      freight: 850.00
+    expected:
+      net_total: 18000.00
+      commission: 900.00
+      net_margin_pct: 22.50
+
+  - id: CHAR-008
+    rule_id: SH-001
+    description: "Arredondamento HALF_UP na comissao (CALC-002) e margem liquida (CALC-003) em valor fracionado"
+    input:
+      gross_total: 1000.10
+      discount_pct: 0.00
+      cost_total: 600.00
+      freight: 50.00
+    expected:
+      net_total: 1000.10
+      commission: 50.01
+      net_margin_pct: 30.01
+
+  - id: CHAR-009
+    rule_id: BR-001
+    description: "Transicao RejectOrder exige rejection_reason >= 10 caracteres"
+    initial_state:
+      order_status: PENDING_RELEASE
+    command:
+      type: RejectOrder
+      actor_role: ANALYST
+      rejection_reason: "Cliente solicitou revisao comercial dos itens"
+    expected:
+      allowed: true
+      final_status: REJECTED
+      error_code: null
+      events: []

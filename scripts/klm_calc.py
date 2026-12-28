@@ -34,6 +34,9 @@ class TaskKlmResult:
     legacy_screen_switches: int
     target_screen_switches: int
     screen_switches_saved: int
+    screen_switches_reduction_pct: float
+    legacy_interaction_steps: int
+    target_interaction_steps: int
     legacy_homing: int
     target_homing: int
     homing_saved: int
@@ -52,6 +55,9 @@ class TaskKlmResult:
             "legacy_screen_switches": self.legacy_screen_switches,
             "target_screen_switches": self.target_screen_switches,
             "screen_switches_saved": self.screen_switches_saved,
+            "screen_switches_reduction_pct": self.screen_switches_reduction_pct,
+            "legacy_interaction_steps": self.legacy_interaction_steps,
+            "target_interaction_steps": self.target_interaction_steps,
             "legacy_homing": self.legacy_homing,
             "target_homing": self.target_homing,
             "homing_saved": self.homing_saved,
@@ -74,6 +80,9 @@ class KlmReport:
     total_legacy_screen_switches: int
     total_target_screen_switches: int
     total_screen_switches_saved: int
+    total_screen_switches_reduction_pct: float
+    total_legacy_interaction_steps: int
+    total_target_interaction_steps: int
     total_legacy_homing: int
     total_target_homing: int
     total_homing_saved: int
@@ -96,6 +105,9 @@ class KlmReport:
                 "legacy_screen_switches": self.total_legacy_screen_switches,
                 "target_screen_switches": self.total_target_screen_switches,
                 "screen_switches_saved": self.total_screen_switches_saved,
+                "screen_switches_reduction_pct": self.total_screen_switches_reduction_pct,
+                "legacy_interaction_steps": self.total_legacy_interaction_steps,
+                "target_interaction_steps": self.total_target_interaction_steps,
                 "legacy_homing": self.total_legacy_homing,
                 "target_homing": self.total_target_homing,
                 "homing_saved": self.total_homing_saved,
@@ -122,11 +134,21 @@ def compute_flow_time_sec(
     return round(total, 4)
 
 
-def _compute_reduction_pct(legacy_sec: float, saved_sec: float) -> float:
+def compute_interaction_steps(operators: dict[str, int | float]) -> int:
+    """Calcula o total de passos de interação (M + P + H + K) do fluxo."""
+    return (
+        int(operators["M"])
+        + int(operators["P"])
+        + int(operators["H"])
+        + int(operators["K"])
+    )
+
+
+def _compute_reduction_pct(legacy_value: float, saved_value: float) -> float:
     """Calcula a redução percentual com proteção contra divisão por zero."""
-    if legacy_sec <= 0.0:
+    if legacy_value <= 0.0:
         return 0.0
-    return round((saved_sec / legacy_sec) * 100.0, 2)
+    return round((saved_value / legacy_value) * 100.0, 2)
 
 
 def evaluate_klm_budget(
@@ -134,7 +156,7 @@ def evaluate_klm_budget(
     min_reduction_pct: float = 0.0,
     schemas_dir: Path | None = None,
 ) -> KlmReport:
-    """Valida klm-budget.yaml contra seu schema e calcula métricas KLM-GOMS exatas."""
+    """Valida klm-budget.yaml contra seu schema e calcula métricas KLM-GOMS e fluidez moderna."""
     data, issues = validate_yaml_against_schema(
         klm_path,
         SCHEMA_FILES["klm_budget"],
@@ -168,11 +190,19 @@ def evaluate_klm_budget(
         legacy_switches = int(legacy_flow["screen_switches"])
         target_switches = int(target_flow["screen_switches"])
         switches_saved = legacy_switches - target_switches
+        switches_reduction_pct = _compute_reduction_pct(
+            float(legacy_switches),
+            float(switches_saved),
+        )
+
+        legacy_steps = compute_interaction_steps(legacy_ops)
+        target_steps = compute_interaction_steps(target_ops)
 
         legacy_homing = int(legacy_ops["H"])
         target_homing = int(target_ops["H"])
         homing_saved = legacy_homing - target_homing
 
+        # Regressão avalia exclusivamente o tempo total do fluxo (nunca penaliza H ou P isoladamente).
         is_regression = target_time > legacy_time
         meets_recommended = (reduction_pct >= RECOMMENDED_REDUCTION_PCT) and (not is_regression)
 
@@ -187,6 +217,9 @@ def evaluate_klm_budget(
                 legacy_screen_switches=legacy_switches,
                 target_screen_switches=target_switches,
                 screen_switches_saved=switches_saved,
+                screen_switches_reduction_pct=switches_reduction_pct,
+                legacy_interaction_steps=legacy_steps,
+                target_interaction_steps=target_steps,
                 legacy_homing=legacy_homing,
                 target_homing=target_homing,
                 homing_saved=homing_saved,
@@ -203,6 +236,13 @@ def evaluate_klm_budget(
     total_legacy_switches = sum(t.legacy_screen_switches for t in task_results)
     total_target_switches = sum(t.target_screen_switches for t in task_results)
     total_switches_saved = total_legacy_switches - total_target_switches
+    total_switches_reduction_pct = _compute_reduction_pct(
+        float(total_legacy_switches),
+        float(total_switches_saved),
+    )
+
+    total_legacy_steps = sum(t.legacy_interaction_steps for t in task_results)
+    total_target_steps = sum(t.target_interaction_steps for t in task_results)
 
     total_legacy_homing = sum(t.legacy_homing for t in task_results)
     total_target_homing = sum(t.target_homing for t in task_results)
@@ -225,6 +265,9 @@ def evaluate_klm_budget(
         total_legacy_screen_switches=total_legacy_switches,
         total_target_screen_switches=total_target_switches,
         total_screen_switches_saved=total_switches_saved,
+        total_screen_switches_reduction_pct=total_switches_reduction_pct,
+        total_legacy_interaction_steps=total_legacy_steps,
+        total_target_interaction_steps=total_target_steps,
         total_legacy_homing=total_legacy_homing,
         total_target_homing=total_target_homing,
         total_homing_saved=total_homing_saved,
@@ -253,9 +296,15 @@ def format_klm_markdown(report: KlmReport) -> str:
             f"H={report.operator_profile['homing_sec']:.2f}s, "
             f"M={report.operator_profile['mental_prep_sec']:.2f}s"
         ),
+        (
+            f"- **Fluidez de navegação:** trocas de tela reduzidas em "
+            f"{report.total_screen_switches_reduction_pct:.2f}% "
+            f"({report.total_legacy_screen_switches} → {report.total_target_screen_switches}); "
+            f"passos de interação: {report.total_legacy_interaction_steps} → {report.total_target_interaction_steps}"
+        ),
         "",
-        "| Tarefa | Legado (s) | Alvo (s) | Economia (s) | Redução (%) | Trocas de Tela | Homing (H) | Status |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+        "| Tarefa | Legado (s) | Alvo (s) | Economia (s) | Redução (%) | Trocas de Tela | Passos | Homing (H) | Status |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
     ]
 
     for task in report.tasks:
@@ -270,7 +319,8 @@ def format_klm_markdown(report: KlmReport) -> str:
             f"{task.target_time_sec:.2f} | "
             f"{task.time_saved_sec:.2f} | "
             f"{task.time_reduction_pct:.2f}% | "
-            f"{task.legacy_screen_switches} → {task.target_screen_switches} | "
+            f"{task.legacy_screen_switches} → {task.target_screen_switches} ({task.screen_switches_reduction_pct:.0f}%) | "
+            f"{task.legacy_interaction_steps} → {task.target_interaction_steps} | "
             f"{task.legacy_homing} → {task.target_homing} | "
             f"{task_status} |"
         )
@@ -281,7 +331,9 @@ def format_klm_markdown(report: KlmReport) -> str:
         f"**{report.total_target_time_sec:.2f}** | "
         f"**{report.total_time_saved_sec:.2f}** | "
         f"**{report.total_time_reduction_pct:.2f}%** | "
-        f"**{report.total_legacy_screen_switches} → {report.total_target_screen_switches}** | "
+        f"**{report.total_legacy_screen_switches} → {report.total_target_screen_switches} "
+        f"({report.total_screen_switches_reduction_pct:.0f}%)** | "
+        f"**{report.total_legacy_interaction_steps} → {report.total_target_interaction_steps}** | "
         f"**{report.total_legacy_homing} → {report.total_target_homing}** | "
         f"**{status}** |"
     )
@@ -298,7 +350,12 @@ def _format_klm_text(report: KlmReport) -> str:
         ),
         (
             f"Trocas de tela: {report.total_legacy_screen_switches} -> "
-            f"{report.total_target_screen_switches} (economia {report.total_screen_switches_saved})"
+            f"{report.total_target_screen_switches} "
+            f"(economia {report.total_screen_switches_saved} / {report.total_screen_switches_reduction_pct:.2f}%)"
+        ),
+        (
+            f"Passos de interação (M+P+H+K): {report.total_legacy_interaction_steps} -> "
+            f"{report.total_target_interaction_steps}"
         ),
         (
             f"Homing (H): {report.total_legacy_homing} -> {report.total_target_homing} "

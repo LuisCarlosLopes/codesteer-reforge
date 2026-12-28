@@ -1,0 +1,147 @@
+version: 1
+project: legacy-b2b-erp
+rules:
+  - id: BR-001
+    domain: credit_control
+    title: "Exigir alcada gerencial acima do limite disponivel"
+    statement: "Se order.net_total > customer.available_credit, somente usuario com papel MANAGER pode aprovar o pedido."
+    confidence: CONFIRMED
+    ui_impact: true
+    origin:
+      source: code
+      location: "src/orders/approval.ts:48-73"
+      legacy_screens: ["SCR-005"]
+    invariants:
+      - "order.status == 'APPROVED' => (order.net_total <= customer.available_credit OR order.approved_by_role == 'MANAGER')"
+
+  - id: BR-002
+    domain: credit_control
+    title: "Bloquear aprovacao automatica com titulo vencido ha mais de 15 dias"
+    statement: "Clientes com qualquer titulo vencido > 15 dias ficam impedidos de liberacao normal e exigem justificativa financeira obrigatoria (>= 10 caracteres)."
+    confidence: CONFIRMED
+    ui_impact: true
+    origin:
+      source: sql_static
+      location: "db/procedures/sp_check_overdue.sql:12-39"
+      legacy_screens: ["SCR-003", "SCR-005"]
+    invariants:
+      - "customer.max_overdue_days > 15 => order.requires_financial_override == true"
+      - "order.status == 'APPROVED' AND customer.max_overdue_days > 15 => length(trim(order.financial_override_reason)) >= 10"
+
+  - id: BR-003
+    domain: UX_workaround
+    title: "Confirmacao manual em popup triplo antes de gravar"
+    statement: "Operador precisa confirmar 3 caixas modais sequenciais apos clicar em Liberar."
+    confidence: CONFIRMED
+    ui_impact: true
+    origin:
+      source: code
+      location: "src/ui/ReleaseModal.tsx:110-145"
+      legacy_screens: ["SCR-005"]
+    invariants: []
+
+  - id: SH-001
+    domain: pricing_margin
+    title: "Planilha paralela de margem liquida por pedido"
+    statement: "Operador exporta itens e calcula margem liquida descontando comissao e frete no Excel antes de aprovar."
+    confidence: CONFIRMED
+    ui_impact: true
+    origin:
+      source: shadow_it
+      location: "interview:operacao-comercial"
+      legacy_screens: ["SCR-001", "SCR-004"]
+    invariants:
+      - "order.net_total == round(order.gross_total * (1 - order.discount_pct / 100), 2)"
+      - "order.commission == round(order.net_total * 0.05, 2)"
+      - "order.net_margin_pct == round(((order.net_total - order.cost_total - order.freight - order.commission) / order.net_total) * 100, 2)"
+
+calculations:
+  - id: CALC-001
+    rule_id: SH-001
+    name: "Total Liquido do Pedido"
+    formula: "round(gross_total * (1 - discount_pct / 100), 2)"
+    inputs: ["gross_total", "discount_pct"]
+    output_field: "net_total"
+    rounding_mode: "HALF_UP"
+    decimal_places: 2
+    origin_location: "src/orders/pricing.ts:18-32"
+
+  - id: CALC-002
+    rule_id: SH-001
+    name: "Comissao Comercial"
+    formula: "round(net_total * 0.05, 2)"
+    inputs: ["net_total"]
+    output_field: "commission"
+    rounding_mode: "HALF_UP"
+    decimal_places: 2
+    origin_location: "interview:operacao-comercial"
+
+  - id: CALC-003
+    rule_id: SH-001
+    name: "Margem Liquida Percentual"
+    formula: "round(((net_total - cost_total - freight - commission) / net_total) * 100, 2)"
+    inputs: ["net_total", "cost_total", "freight", "commission"]
+    output_field: "net_margin_pct"
+    rounding_mode: "HALF_UP"
+    decimal_places: 2
+    origin_location: "interview:operacao-comercial"
+
+state_machines:
+  - entity: "Order"
+    state_field: "status"
+    initial_state: "PENDING_RELEASE"
+    states: ["PENDING_RELEASE", "APPROVED", "REJECTED"]
+    transitions:
+      - from: "PENDING_RELEASE"
+        to: "APPROVED"
+        command: "ApproveOrder"
+        allowed_roles: ["ANALYST", "MANAGER"]
+        guard: "(order.net_total <= customer.available_credit OR actor.role == 'MANAGER') AND (customer.max_overdue_days <= 15 OR length(trim(financial_override_reason)) >= 10)"
+        rule_ids: ["BR-001", "BR-002", "SH-001"]
+      - from: "PENDING_RELEASE"
+        to: "REJECTED"
+        command: "RejectOrder"
+        allowed_roles: ["ANALYST", "MANAGER"]
+        guard: "length(trim(rejection_reason)) >= 10"
+        rule_ids: ["BR-001", "BR-002"]
+
+actors_and_roles:
+  - role: "ANALYST"
+    display_name: "Analista Comercial"
+    description: "Avalia pedidos pendentes, ajusta desconto comercial e aprova pedidos dentro do limite disponivel."
+    permissions:
+      - "orders:read"
+      - "orders:update_discount"
+      - "orders:approve_within_limit"
+      - "orders:reject"
+      - "customers:read"
+
+  - role: "MANAGER"
+    display_name: "Gerente Comercial"
+    description: "Possui todas as permissoes do analista acrescidas de alcada para aprovar pedidos acima do limite de credito."
+    permissions:
+      - "orders:read"
+      - "orders:update_discount"
+      - "orders:approve_within_limit"
+      - "orders:approve_above_limit"
+      - "orders:reject"
+      - "customers:read"
+
+integrations:
+  - id: INT-001
+    name: "OrderApproved"
+    direction: "outbound"
+    protocol: "event_outbox"
+    contract_summary: "Evento de dominio gravado em domain_outbox na mesma transacao de aprovacao do pedido para encaminhamento ao faturamento."
+    payload_fields:
+      - "event_id"
+      - "order_id"
+      - "order_number"
+      - "customer_id"
+      - "approved_by_user_id"
+      - "approved_by_role"
+      - "approved_at"
+      - "net_total"
+      - "net_margin_pct"
+      - "requires_financial_override"
+      - "financial_override_reason"

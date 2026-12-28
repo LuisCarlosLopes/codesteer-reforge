@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://codesteer.dev/schemas/reforge/ux-consolidation-map.schema.json",
   "title": "UxConsolidationMap",
-  "description": "Mapa rastreavel de consolidacao de N telas legadas em M workspaces modernos orientados a objeto/decisao.",
+  "description": "Mapa rastreavel de consolidacao de N telas legadas em M workspaces modernos orientados a tarefa/objeto (Modern Task-First UX).",
   "type": "object",
   "required": ["version", "workspaces"],
   "additionalProperties": false,
@@ -12,10 +12,20 @@
       "const": 1,
       "description": "Versao do schema do mapa de consolidacao UX."
     },
+    "navigation_shell": {
+      "type": "string",
+      "enum": ["sidebar", "topbar", "focused"],
+      "description": "Estrutura global de navegacao do App Shell da aplicacao moderna."
+    },
+    "ux_profile": {
+      "type": "string",
+      "enum": ["modern-saas", "executive-clean", "guided-workflow", "dense-operations"],
+      "description": "Direcao estetica e de densidade escolhida pelo usuario no briefing de UX (padrao logico: modern-saas)."
+    },
     "workspaces": {
       "type": "array",
       "minItems": 1,
-      "description": "Lista de workspaces modernos consolidados via OOUX (ORCA) e Postura Soberana.",
+      "description": "Lista de workspaces modernos consolidados via Event Storming (Read Models) e OOUX (ORCA).",
       "items": {
         "type": "object",
         "required": [
@@ -24,8 +34,6 @@
           "primary_object",
           "replaces_legacy_screens",
           "layout_pattern",
-          "density_modes",
-          "keyboard_shortcuts",
           "rule_allocation"
         ],
         "additionalProperties": false,
@@ -38,7 +46,12 @@
           "name": {
             "type": "string",
             "minLength": 3,
-            "description": "Nome do workspace orientado a decisao ou objeto."
+            "description": "Nome humano do workspace orientado a decisao ou objeto."
+          },
+          "route": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Rota principal no App Shell (ex.: /pedidos/liberacao)."
           },
           "primary_object": {
             "type": "string",
@@ -62,31 +75,55 @@
           "layout_pattern": {
             "type": "string",
             "minLength": 2,
-            "description": "Padrao estrutural da UI (ex.: master-detail-with-risk-drawer, inline-grid-workspace)."
+            "description": "Padrao estrutural da UI (ex.: master-detail-drawer, tabbed-workspace, split-review-workbench)."
+          },
+          "ux_profile": {
+            "type": "string",
+            "enum": ["modern-saas", "executive-clean", "guided-workflow", "dense-operations"],
+            "description": "Perfil de experiencia especifico deste workspace (herda do nivel raiz quando omitido)."
           },
           "surface_mode": {
             "type": "string",
             "enum": ["operate", "read", "persuade", "experience"],
-            "description": "Modo de superficie do workspace (padrao logico: operate sob Postura Soberana; read/persuade/experience para fluxos nao-operacionais)."
+            "description": "Modo de superficie opcional (retrocompativel com dossies v1)."
           },
           "design_system_ref": {
             "type": "string",
             "minLength": 3,
             "description": "Caminho relativo dentro de .reforge/ para o contrato de sistema visual (ex.: reimagine/DESIGN.md)."
           },
+          "views": {
+            "type": "array",
+            "description": "Telas ou sub-rotas navegaveis pertencentes a este workspace no prototipo multi-view.",
+            "items": {
+              "type": "object",
+              "required": ["id", "route", "title", "purpose"],
+              "additionalProperties": false,
+              "properties": {
+                "id": { "type": "string", "minLength": 2 },
+                "route": { "type": "string", "minLength": 1 },
+                "title": { "type": "string", "minLength": 2 },
+                "purpose": { "type": "string", "minLength": 3 },
+                "primary_actions": {
+                  "type": "array",
+                  "items": { "type": "string" }
+                }
+              }
+            }
+          },
           "density_modes": {
             "type": "array",
-            "minItems": 1,
+            "minItems": 0,
             "items": {
               "type": "string",
               "enum": ["compact", "comfortable"]
             },
-            "description": "Modos de densidade suportados pelo workspace sob Postura Soberana."
+            "description": "Modos de densidade opcionais (usados apenas quando o perfil exige alternancia de densidade)."
           },
           "keyboard_shortcuts": {
             "type": "array",
-            "minItems": 1,
-            "description": "Mapeamento de atalhos de teclado e mitigacao de conflitos no browser.",
+            "minItems": 0,
+            "description": "Atalhos de teclado customizados (100% opt-in — preencher somente quando solicitados pelo usuario).",
             "items": {
               "type": "object",
               "required": ["key", "action", "browser_conflict_mitigation"],
@@ -95,7 +132,7 @@
                 "key": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "Combinacao de teclas (ex.: F2, Ctrl+Enter, Ctrl+K)."
+                  "description": "Combinacao de teclas opt-in."
                 },
                 "action": {
                   "type": "string",

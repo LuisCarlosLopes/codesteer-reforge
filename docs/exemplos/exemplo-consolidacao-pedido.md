@@ -190,4 +190,4 @@ coverage:
     scenarios: ["Calcular margem liquida identica a planilha de referencia"]
 ```
 
-Quando o `ledger_check.py` confirma fechamento 100% e os Juízes (`chesterton-sentinel` e `ux-ergonomics-judge`) retornam `PASS`, o `slice-packager` e `codesteer-reforge export` materializam a fatia `001-order-release` em `reforge-handoff/slices/001-order-release/` (ou no `--output-dir` / `--format` escolhido) pronta para implementação em qualquer harness ou fluxo de engenharia.
+Quando o `ledger_check.py` confirma fechamento 100% e os Juízes (`chesterton-sentinel` e `ux-quality-judge`) retornam `PASS`, o compilador Python v2 (`codesteer-reforge export`) materializa a fatia `001-order-release` em `reforge-handoff/slices/001-order-release/` (ou no `--output-dir` / `--format` escolhido) pronta para implementação em qualquer harness ou fluxo de engenharia.

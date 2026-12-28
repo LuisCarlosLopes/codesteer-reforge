@@ -6,10 +6,12 @@ import os
 import re
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 from adapters.base import DetectionResult, LegacyScreenItem, NormalizedArtifacts
 from adapters.vb6.parser import (
     decode_vb6_bytes,
+    extract_vb6_sql_queries,
     normalize_vb6_text,
     parse_frm_file,
     parse_vbp_file,
@@ -319,6 +321,141 @@ class VB6Adapter:
 
         return items
 
+    def extract_data_inventory(
+        self,
+        working_root: Path,
+        project: str = "",
+    ) -> dict[str, Any]:
+        """Extrai catálogo de dados As-Is de .frm/.ctl/.bas/.cls/.dsr e mescla com DDL .sql."""
+        resolved_root = working_root.resolve()
+        extra_tables_map: dict[str, dict[str, Any]] = {}
+        extra_queries: list[dict[str, Any]] = []
+        discovered_procs: dict[str, str] = {}
+
+        def _ensure_inferred_table(
+            table_name: str,
+            location: str,
+            source: str = "source_adapter",
+        ) -> dict[str, Any]:
+            key = table_name.lower()
+            if key not in extra_tables_map:
+                extra_tables_map[key] = {
+                    "name": table_name,
+                    "origin": {"source": source, "location": location},
+                    "confidence": "INFERRED",
+                    "columns": [],
+                }
+            return extra_tables_map[key]
+
+        if resolved_root.exists() and resolved_root.is_dir():
+            vb6_files: list[Path] = []
+            for current_root, dirnames, filenames in os.walk(resolved_root):
+                dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_DIRS)
+                root_path = Path(current_root)
+                for filename in sorted(filenames):
+                    file_path = root_path / filename
+                    if file_path.suffix.lower() in {".frm", ".ctl", ".bas", ".cls", ".dsr"}:
+                        vb6_files.append(file_path)
+            vb6_files.sort(key=lambda path: path.relative_to(resolved_root).as_posix())
+
+            for file_path in vb6_files:
+                rel_posix = file_path.relative_to(resolved_root).as_posix()
+                text_and_encoding = self._read_vb6_safe(file_path)
+                if text_and_encoding is None:
+                    continue
+                content, _ = text_and_encoding
+                suffix = file_path.suffix.lower()
+
+                if suffix in VB6_UI_EXTENSIONS:
+                    parsed = parse_frm_file(content, rel_posix)
+                    proc_set_lower = {p.lower() for p in parsed.get("procedures", [])}
+                    for proc_name in parsed.get("procedures", []):
+                        discovered_procs.setdefault(proc_name.lower(), f"{proc_name}|{rel_posix}")
+
+                    for tbl in parsed.get("referenced_tables", []):
+                        if tbl.lower() not in proc_set_lower:
+                            _ensure_inferred_table(tbl, rel_posix)
+
+                    for binding in parsed.get("data_bindings", []):
+                        tbl_name = binding.get("table")
+                        if not tbl_name:
+                            continue
+                        tbl_entry = _ensure_inferred_table(
+                            str(tbl_name), rel_posix, source="ui_binding"
+                        )
+                        max_len = binding.get("max_length")
+                        data_fmt = binding.get("data_format")
+                        ctrl_type = str(binding.get("control_type") or "VB.Control")
+                        raw_type = (
+                            f"{ctrl_type}(MaxLength={max_len})" if max_len else ctrl_type
+                        )
+                        canonical_type = _infer_vb6_binding_canonical_type(ctrl_type, data_fmt)
+                        notes_parts = [
+                            f"Control={binding['control_name']}",
+                            f"DataField={binding['data_field']}",
+                        ]
+                        if max_len:
+                            notes_parts.append(f"MaxLength={max_len}")
+                        if data_fmt:
+                            notes_parts.append(f"DataFormat={data_fmt}")
+                        tbl_entry["columns"].append(
+                            {
+                                "name": str(binding["data_field"]),
+                                "raw_type": raw_type,
+                                "canonical_type": canonical_type,
+                                "length": int(max_len) if isinstance(max_len, int) and max_len >= 1 else None,
+                                "precision": None,
+                                "scale": None,
+                                "nullable": True,
+                                "default": None,
+                                "is_pk": False,
+                                "fk_target": None,
+                                "notes": ", ".join(notes_parts),
+                            }
+                        )
+
+                    extra_queries.extend(parsed.get("embedded_queries", []))
+                else:
+                    # .bas, .cls, .dsr
+                    sql_info = extract_vb6_sql_queries(content, rel_posix)
+                    for tbl in sql_info["tables"]:
+                        _ensure_inferred_table(tbl, rel_posix)
+                    for proc_name in sql_info["procedures"]:
+                        discovered_procs.setdefault(proc_name.lower(), f"{proc_name}|{rel_posix}")
+                    extra_queries.extend(sql_info["queries"])
+
+        from scripts.data_extractor import extract_static_data_catalog
+
+        catalog = extract_static_data_catalog(
+            working_root=resolved_root,
+            project=project or resolved_root.name,
+            adapter_name=self.name,
+            extra_tables=list(extra_tables_map.values()),
+            extra_queries=extra_queries,
+        )
+
+        # Registra stored procedures invocadas por EXEC/ADODB.Command que não possuam DDL local.
+        existing_progs = {p["name"].lower() for p in catalog.get("programmables", [])}
+        for proc_key, packed in sorted(discovered_procs.items()):
+            if proc_key in existing_progs:
+                continue
+            proc_name, loc = packed.split("|", 1)
+            catalog["programmables"].append(
+                {
+                    "name": proc_name,
+                    "kind": "procedure",
+                    "origin": {"source": "source_adapter", "location": loc},
+                    "confidence": "INFERRED",
+                    "parameters": [],
+                    "tables_read": [],
+                    "tables_written": [],
+                    "summary": f"Stored procedure '{proc_name}' invocada em código VB6.",
+                }
+            )
+
+        catalog["programmables"].sort(key=lambda p: (p["kind"], p["name"].lower()))
+        return catalog
+
     def _read_vb6_safe(self, file_path: Path) -> tuple[str, str] | None:
         """Lê e decodifica um arquivo VB6 em modo read-only sem falhar em erros de I/O."""
         try:
@@ -326,3 +463,19 @@ class VB6Adapter:
         except OSError:
             return None
         return decode_vb6_bytes(raw)
+
+
+def _infer_vb6_binding_canonical_type(ctrl_type: str, data_format: str | None) -> str:
+    """Infere tipo canônico aproximado a partir do controle VB6 e sua propriedade DataFormat."""
+    ctrl_lower = ctrl_type.lower()
+    if "checkbox" in ctrl_lower:
+        return "boolean"
+    if "dtpicker" in ctrl_lower or "monthview" in ctrl_lower:
+        return "date"
+    if data_format:
+        fmt_lower = data_format.lower()
+        if any(tok in fmt_lower for tok in ("dd", "mm/yyyy", "yyyy")):
+            return "date"
+        if any(tok in fmt_lower for tok in ("#,#", "0.00", "currency", "r$")):
+            return "decimal"
+    return "string"

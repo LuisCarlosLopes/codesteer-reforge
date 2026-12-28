@@ -1,8 +1,8 @@
-# Handoff Agnóstico de *Thin Slices* (Qualquer Harness ou Equipe)
+# Handoff *Zero-Pause*: Full-Application Blueprint + Ordered Slices Bundle
 
-Este documento define o contrato de saída do **CodeSteer Reforge**: um pacote autossuficiente, estruturado e **100% agnóstico de harness de implementação**.
+Este documento define o contrato de saída do **CodeSteer Reforge v2**: um **dossiê completo da aplicação inteira** — composto pelo **Blueprint Global + `schema.sql` completo + fatia `000-foundation` + todas as fatias `001..NNN` ordenadas topologicamente** — compilado deterministicamente em Python e **100% agnóstico de modelo LLM e de harness de implementação**.
 
-As *Thin Slices* geradas pelo Reforge podem ser implementadas em **qualquer harness agêntico ou fluxo de engenharia** — incluindo agentes de código em IDEs (Cursor, Claude Code, Codex, Antigravity, GitHub Copilot, Kiro), frameworks *spec-driven*, orquestradores multi-agente ou equipes de engenharia tradicionais.
+O pacote gerado por `codesteer-reforge export` pode ser executado de ponta a ponta por **qualquer harness agêntico, IDE (Cursor, Claude Code, Codex, Antigravity, GitHub Copilot, Kiro), framework *spec-driven* ou equipe de engenharia humana**, sem pausas artificiais por fatia.
 
 ---
 
@@ -10,101 +10,135 @@ As *Thin Slices* geradas pelo Reforge podem ser implementadas em **qualquer harn
 
 | Camada | Ferramenta / Ator | O que faz | O que **NÃO** faz |
 | --- | --- | --- | --- |
-| **Descoberta Estrutural** | **CodeSteer Atlas** (+ File Reader MCP) *(opcional/recomendado)* | Indexa AST, SQL, Git e grafo de impacto via MCP | Não extrai intenção de negócio nem projeta UX |
-| **Reengenharia e Paridade** | **CodeSteer Reforge** | Extrai regras, aplica Event Storming + OOUX + KLM, valida protótipo UX, roda juízes Chesterton/UX e empacota *Thin Slices* com testes de paridade | Não impõe um harness específico nem escreve código de produção da aplicação alvo |
-| **Entrega de Código** | **Qualquer Harness, IDE Agêntica ou Equipe Humana** | Consome o pacote exportado (`HANDOFF.md`, `manifest.yaml`, `prd.md`, `spec.md`, `architecture.md`, `workspace-spec.md`, `prototype/`, `adrs/`), planeja diffs, implementa, roda os testes de paridade e abre PR | Não precisa refazer arqueologia completa do legado nem redescobrir regras ocultas |
+| **Descoberta Estrutural** | **CodeSteer Atlas** *(opcional/sugerido)* + `SourceAdapter`s + `data_extractor.py` | Indexa AST, SQL/DDL/ORM, Git e grafo de impacto | Não extrai intenção de negócio nem projeta UX |
+| **Reengenharia e Paridade** | **CodeSteer Reforge v2** | Extrai regras e banco As-Is, projeta arquitetura, modelo de dados alvo e *Modern Task-First UX*, valida protótipo multi-view, executa os 2 juízes *read-only*, fecha as 8 Invariantes e compila o **Full-Application Bundle** em Python | Não impõe um harness/LLM específico nem escreve o código de produção da aplicação alvo |
+| **Entrega de Código** | **Qualquer Harness, IDE Agêntica, Modelo LLM ou Equipe Humana** | Lê `HANDOFF.md` + `app-manifest.yaml` + `blueprint/` + `slices/execution-plan.yaml`, constrói `000-foundation` e cada fatia `001..NNN` em sequência (ou em paralelo onde o DAG permitir) e valida os testes de paridade | Não precisa voltar ao Reforge a cada fatia nem refazer arqueologia do legado |
 
 ---
 
-## 2. Mapeamento do Pacote Exportado (`codesteer-reforge export`)
+## 2. Compilação *Zero-Pause* (`codesteer-reforge export`)
 
-Ao concluir a Fase 4 (`slice-packager`), execute:
+Aprovado o **Gate 2** (protótipo validado, 8 Invariantes fechadas e 2 juízes sem `BLOCK`), execute **um único comando**:
 
 ```bash
-# Formato padrão agnóstico -> <projeto-alvo>/reforge-handoff/slices/<slug>/
-codesteer-reforge export --slice 001-order-release --target /caminho/do/novo-sistema
+# Padrão v2 (Zero-Pause): compila o Blueprint Global + schema.sql + 000-foundation..NNN de uma só vez
+codesteer-reforge export --repo /caminho/do/legado --target /caminho/do/novo-sistema
 
-# Diretório customizado para qualquer convenção do harness/repositório alvo
-codesteer-reforge export --slice 001-order-release --target /caminho/do/novo-sistema --output-dir docs/slices
+# Diretório customizado para qualquer convenção do repositório alvo
+codesteer-reforge export --repo /caminho/do/legado --target /caminho/do/novo-sistema --output-dir docs/reforge-handoff
 
-# Layout opcional compatível com convenção .memory-bank/ (specs/<slug>/)
-codesteer-reforge export --slice 001-order-release --target /caminho/do/novo-sistema --format memory-bank
+# Layout opcional compatível com convenção .memory-bank/ (specs/<000-foundation..NNN>/)
+codesteer-reforge export --repo /caminho/do/legado --target /caminho/do/novo-sistema --format memory-bank
+
+# Filtro opcional: exportar apenas uma fatia específica mantendo o Blueprint Global
+codesteer-reforge export --repo /caminho/do/legado --target /caminho/do/novo-sistema --slice 001-order-release
 ```
 
-```mermaid
-flowchart LR
-    subgraph ReforgeOut[".reforge/handoff/slices/001-order-release/"]
-        R1["brief.md + rule-subset.yaml"]
-        R2["architecture-delta.md + target-data-model.md"]
-        R3["contracts/openapi.yaml + workspace-spec.md"]
-        R4["acceptance.feature + characterization-cases.yaml"]
-        R5["adrs/DIV-*.md + manifest.yaml"]
-    end
-
-    subgraph TargetOut["projeto-alvo/reforge-handoff/ (ou --output-dir)"]
-        S1["constitution.md - Invariantes de paridade e Postura Soberana"]
-        S2["adrs/ - Decisoes arquiteturais e Divergencias Intencionais"]
-        S3["slices/001-order-release/HANDOFF.md - Guia executavel universal"]
-        S4["slices/001-order-release/prd.md - Contexto, JTBD e regras"]
-        S5["slices/001-order-release/spec.md - Contratos, Gherkin e casos"]
-        S6["slices/001-order-release/architecture.md - Arquitetura e dados"]
-        S7["slices/001-order-release/workspace-spec.md + prototype/index.html"]
-        S8["slices/001-order-release/manifest.yaml - Metadados estruturados"]
-    end
-
-    R1 --> S4
-    R3 --> S5
-    R4 --> S5
-    R2 --> S6
-    R3 --> S7
-    R5 --> S2
-    R5 --> S8
-    S8 --> S3
-```
-
-### Tabela de Artefatos Exportados
-
-| Artefato no Reforge | Destino no Formato `generic` (padrão) | Destino no Formato `memory-bank` (opcional) | Papel para o Harness / Equipe |
-| --- | --- | --- | --- |
-| `handoff/constitution-patch.md` | `reforge-handoff/constitution.md` | `.memory-bank/constitution.md` | Cláusulas permanentes (merge idempotente por marcadores HTML, isolado por `--module`) |
-| `reimagine/intended-divergence-log.md` + `adrs/` | `reforge-handoff/adrs/ADR-reforge-*.md` | `.memory-bank/adrs/ADR-reforge-*.md` | Registro de melhorias intencionais para evitar reversões indevidas no code review |
-| *(Gerado automaticamente)* | `reforge-handoff/slices/<slug>/HANDOFF.md` | `.memory-bank/specs/<slug>/HANDOFF.md` | Ponto de entrada único com ordem de leitura, inventário e critérios do Gate 3 |
-| `slices/<slug>/brief.md` + `rule-subset.yaml` | `reforge-handoff/slices/<slug>/prd.md` (+ `rule-subset.yaml`) | `.memory-bank/specs/<slug>/prd.md` (+ `rule-subset.yaml`) | Contexto de negócio, escopo In/Out, telas substituídas e tabela de regras/invariantes |
-| `slices/<slug>/contracts/` + `acceptance.feature` + `characterization-cases.yaml` | `reforge-handoff/slices/<slug>/spec.md` (+ cópias literais) | `.memory-bank/specs/<slug>/spec.md` (+ cópias literais) | Contratos OpenAPI/JSON e oráculo de *Outcome Parity* para implementação e testes |
-| `slices/<slug>/architecture-delta.md` + `target-data-model.md` | `reforge-handoff/slices/<slug>/architecture.md` | `.memory-bank/specs/<slug>/architecture.md` | Arquitetura da fatia, enforcement de `state_guard` no domínio e modelo de dados |
-| `slices/<slug>/workspace-spec.md` + `prototype/` | `reforge-handoff/slices/<slug>/workspace-spec.md` (+ `prototype/index.html`) | `.memory-bank/specs/<slug>/workspace-spec.md` (+ `prototype/index.html`) | Referência de UX consolidada, densidade, atalhos de teclado e protótipo clicável validado |
-| `reimagine/DESIGN.md` *(ou `slices/<slug>/DESIGN.md`)* | `reforge-handoff/slices/<slug>/DESIGN.md` | `.memory-bank/specs/<slug>/DESIGN.md` | Contrato de sistema visual (tokens, tipografia, WCAG AA, estados e anti-slop), consumível nativamente por qualquer harness ou Impeccable na nova stack |
-| `slices/<slug>/manifest.yaml` | `reforge-handoff/slices/<slug>/manifest.yaml` | `.memory-bank/specs/<slug>/manifest.yaml` | Metadados estruturados neutros (`slug`, `delivery_scope`, `status`, `reforge_gates`, `judges`, `artifacts`) |
+### Por que o compilador é 100% Python determinístico (sem `slice-packager` LLM)
+1. **Zero truncamento e zero alucinação:** `codesteer_reforge/slice_exporter.py` gera `schema.sql`, `db-delta.sql`, `data-dictionary.md`, `data-lineage.md`, `execution-plan.yaml`, `rule-subset.yaml`, `acceptance.feature` e `characterization-cases.yaml` por filtragem e ordenação topológica exatas a partir dos artefatos validados pelo `ledger_check.py`.
+2. **Zero duplicação inline em `SLICE.md`:** na v2, cada `SLICE.md` é um guia enxuto que descreve objetivo, escopo, regras, guardas de estado, tabelas sob posse e links relativos para os arquivos estruturados (`rule-subset.yaml`, `db-delta.sql`, `contracts/*`, `acceptance.feature`, `characterization-cases.yaml`, `../../blueprint/...`), evitando repetir centenas de linhas de YAML/OpenAPI/Gherkin dentro de Markdown e economizando janela de contexto do harness implementador.
+3. **Eliminação do loop serial bloqueante do `Gate 3`:** assim que o bundle completo é exportado sem `--slice`, `slice_exporter.py` registra o evento `bundle_exported` em `trace.jsonl` e conclui automaticamente `state.json` para `completed`. O comando `codesteer-reforge gate gate_3 --slice <id>` permanece disponível apenas como **registro opcional pós-handoff** caso o time deseje auditar entregas no repositório legado.
 
 ---
 
-## 3. Fluxo Operacional Ponta a Ponta (Qualquer Harness)
+## 3. Árvore Completa do Pacote Exportado (`reforge-handoff/`)
 
-1. **No repositório legado:**
-   - *(Recomendado)* Indexar com `atlas-index --workspace .`.
-   - Rodar o pipeline do **CodeSteer Reforge** (Fases 1 a 4), aprovando **Gate 1** (regras/lacunas/Shadow IT) e **Gate 2** (protótipo UX clicável + auditoria `chesterton-sentinel` + arquitetura alvo).
-2. **Exportar uma *Thin Slice* validada:**
+```text
+<projeto-alvo>/reforge-handoff/               # ou .memory-bank/ com --format memory-bank
+├── HANDOFF.md                                # Guia mestre executivo: ordem de leitura, DAG e critérios de aceite
+├── app-manifest.yaml                         # Manifesto estruturado da aplicação (stack, contagens, grafo e índices)
+├── constitution.md                           # Cláusulas invioláveis (merge idempotente por marcadores HTML)
+├── adrs/                                     # Divergências intencionais divididas por DIV-NNN sem duplicação
+│   └── ADR-reforge-DIV-001-*.md
+├── blueprint/                                # Verdade global única da aplicação (nunca duplicada por fatia)
+│   ├── system-architecture.md                # Arquitetura alvo, Bounded Contexts e stack
+│   ├── database/
+│   │   ├── schema.sql                        # DDL SQL executável completo gerado de target-data-model.yaml
+│   │   ├── data-dictionary.md                # Dicionário de dados completo em Markdown
+│   │   ├── data-lineage.md                   # Mapa completo de linhagem coluna-a-coluna (As-Is -> To-Be)
+│   │   └── seed-data.yaml                    # Opcional: dados iniciais/domínio (seed_datasets)
+│   ├── ux/
+│   │   ├── DESIGN.md                         # Tokens semânticos, tipografia, WCAG AA e anti-slop
+│   │   ├── navigation-and-shell.md           # App Shell, perfil UX, mapa de rotas multi-view e atalhos opt-in
+│   │   └── prototype/                        # Cópia única do protótipo multi-view validado no Gate 2
+│   │       ├── index.html
+│   │       ├── tokens.css
+│   │       ├── components.css
+│   │       ├── app_shell.js
+│   │       └── app.js
+│   └── shared-contracts/
+│       ├── auth-rbac.yaml                    # Matriz global de papéis e permissões
+│       ├── domain-errors.yaml                # Catálogo consolidado de códigos ERR_*
+│       └── events.schema.json                # Contratos de eventos de domínio
+└── slices/                                   # (ou specs/ quando --format memory-bank)
+    ├── execution-plan.yaml                   # Ordem topológica do DAG completo (000-foundation..NNN)
+    ├── 000-foundation/                       # Fundação: schema/migrations base, auth/RBAC, App Shell, design tokens
+    │   ├── SLICE.md                          # Guia enxuto da fatia (sem duplicação inline)
+    │   ├── manifest.yaml                     # Metadados, dependências, artefatos e blueprint_refs
+    │   ├── rule-subset.yaml                  # Regras, vereditos, cálculos e state_guards da fatia
+    │   ├── db-delta.sql                      # DDL filtrado para owned_tables da fatia
+    │   ├── contracts/                        # Contratos específicos da fatia (quando aplicável)
+    │   ├── acceptance.feature                # Cenários Gherkin filtrados para a fatia
+    │   └── characterization-cases.yaml       # Casos de caracterização filtrados para a fatia
+    ├── 001-<slug>/
+    │   ├── SLICE.md
+    │   ├── manifest.yaml
+    │   ├── rule-subset.yaml
+    │   ├── db-delta.sql
+    │   ├── contracts/
+    │   ├── acceptance.feature
+    │   └── characterization-cases.yaml
+    └── NNN-<slug>/
+        └── ...
+```
+
+> **Compatibilidade `--format memory-bank`:** quando `--format memory-bank` é escolhido, o diretório raiz padrão passa a ser `.memory-bank/`, a pasta de fatias chama-se `specs/` (em vez de `slices/`) e cada fatia recebe também um alias curto `HANDOFF.md` apontando para `SLICE.md` e `../../HANDOFF.md`.
+
+---
+
+## 4. Tabela de Origem → Destino no Export
+
+| Origem em `.reforge/` | Destino no Formato `generic` (padrão) | Destino no Formato `memory-bank` | Papel para o Harness / Equipe |
+| --- | --- | --- | --- |
+| *(Compilado)* | `reforge-handoff/HANDOFF.md` | `.memory-bank/HANDOFF.md` | Ponto de entrada único com guia executivo e ordem de construção da aplicação |
+| *(Compilado)* | `reforge-handoff/app-manifest.yaml` | `.memory-bank/app-manifest.yaml` | Metadados legíveis por máquina (`target_stack`, `counts`, `execution_graph`, `slices`, `artifacts`) |
+| `handoff/constitution-patch.md` *(ou gerado)* | `reforge-handoff/constitution.md` | `.memory-bank/constitution.md` | Invariantes globais (merge idempotente por marcadores HTML, isolado por `--module`) |
+| `reimagine/intended-divergence-log.md` | `reforge-handoff/adrs/ADR-reforge-*.md` | `.memory-bank/adrs/ADR-reforge-*.md` | Split determinístico por `DIV-NNN` evitando reversões acidentais |
+| `reimagine/target-architecture.md` | `reforge-handoff/blueprint/system-architecture.md` | `.memory-bank/blueprint/system-architecture.md` | Arquitetura global, fronteiras de módulos e decisões de stack |
+| `reimagine/target-data-model.yaml` | `reforge-handoff/blueprint/database/{schema.sql,data-dictionary.md,data-lineage.md,seed-data.yaml}` | `.memory-bank/blueprint/database/...` | DDL executável completo, dicionário de dados e linhagem 100% As-Is → To-Be |
+| `reimagine/DESIGN.md`, `ux-consolidation-map.yaml`, `prototype/` | `reforge-handoff/blueprint/ux/{DESIGN.md,navigation-and-shell.md,prototype/}` | `.memory-bank/blueprint/ux/...` | Sistema visual, arquitetura de navegação e protótipo multi-view único global |
+| `reimagine/contracts/` *(ou compilado)* | `reforge-handoff/blueprint/shared-contracts/{auth-rbac.yaml,domain-errors.yaml,events.schema.json}` | `.memory-bank/blueprint/shared-contracts/...` | Contratos transversais de segurança, erros e eventos |
+| `reimagine/thin-slices.yaml` | `reforge-handoff/slices/execution-plan.yaml` | `.memory-bank/specs/execution-plan.yaml` | DAG ordenado topologicamente com todas as fatias (`000-foundation..NNN`) |
+| `thin-slices.yaml` + `rule-ledger` + `rule-decisions` + `target-data-model` + `parity-*` | `reforge-handoff/slices/<id>/{SLICE.md,manifest.yaml,rule-subset.yaml,db-delta.sql,contracts/,acceptance.feature,characterization-cases.yaml}` | `.memory-bank/specs/<id>/...` (+ alias `HANDOFF.md`) | Especificação cirúrgica e executável de cada fatia sem duplicação inline |
+
+---
+
+## 5. Fluxo Operacional Ponta a Ponta (Qualquer Harness ou Equipe)
+
+1. **No repositório legado (Reforge v2):**
+   - Execute `init`, `extract-data --write`, Fase 1 (`legacy-excavator` + `context-interviewer`) e aprove o **Gate 1**.
+   - Execute Fase 2 (`system-architect` + `ux-reimaginer`), valide `prototype-check --strict` e `klm`, rode os 2 juízes *read-only* (`record-judgement`) e `parity-architect`, confirme `check --phase all` (8 Invariantes), navegue no protótipo via `preview` e aprove o **Gate 2**.
+2. **Compilar e exportar toda a aplicação de uma vez (*Zero-Pause*):**
    ```bash
-   codesteer-reforge export --slice 001-order-release --repo /caminho/do/legado --target /caminho/do/novo-sistema
+   codesteer-reforge export --repo /caminho/do/legado --target /caminho/do/novo-sistema
    ```
-3. **No projeto alvo (usando o harness, IDE ou fluxo de engenharia de sua preferência):**
-   - Criar uma branch ou worktree isolado para a fatia (`001-order-release`).
-   - Iniciar o agente/harness escolhido apontando diretamente para o guia de entrada da fatia:
-     ```text
-     Leia reforge-handoff/slices/001-order-release/HANDOFF.md, reforge-handoff/constitution.md e os artefatos referenciados em manifest.yaml.
-     Implemente a fatia 001-order-release respeitando 100% dos contratos, state_guards no domínio/API, workspace-spec.md e divergências intencionais, e valide todos os cenários de acceptance.feature e characterization-cases.yaml.
-     ```
-4. **Fechamento e Sincronização (Gate 3):**
-   - Após a implementação entregar todos os cenários `@outcome-parity`, `@invariant`, `@intended-divergence` e `@keyboard-ergonomics` verdes na stack alvo, o humano aprova o **Gate 3** no Reforge:
+3. **No projeto alvo (com qualquer harness, IDE agêntica, modelo LLM ou equipe humana):**
+   ```text
+   Leia reforge-handoff/HANDOFF.md, reforge-handoff/constitution.md, reforge-handoff/app-manifest.yaml e reforge-handoff/blueprint/ (incluindo blueprint/database/schema.sql e blueprint/ux/).
+   Siga a ordem de reforge-handoff/slices/execution-plan.yaml começando por 000-foundation até a última fatia.
+   Para cada fatia, leia slices/<id>/SLICE.md e os arquivos referenciados em manifest.yaml, aplique state_guards autoritativos no domínio/API, garanta 100% dos cenários de acceptance.feature e characterization-cases.yaml verdes e nunca reverta divergências de adrs/.
+   ```
+4. **Registro pós-handoff opcional (`gate_3`):**
+   - Não bloqueia a implementação entre fatias. Se o time quiser registrar auditoria de entrega no repositório legado, pode opcionalmente rodar:
      ```bash
      codesteer-reforge gate gate_3 --repo /caminho/do/legado --slice 001-order-release --approved-by "<revisor>"
      ```
-   - A aprovação libera a exportação e entrega da fatia seguinte (`002-*`).
 
 ---
 
-## 4. Suporte a Projetos Grandes (Multi-Módulo)
+## 6. Suporte a Projetos Grandes (Multi-Módulo)
 
-Quando múltiplos módulos de um monolito legado (`--module faturamento`, `--module estoque`) exportam fatias para o **mesmo repositório alvo**:
-- `constitution.md` usa marcadores HTML isolados por módulo (`<!-- codesteer-reforge:<module>:start -->` … `<!-- codesteer-reforge:<module>:end -->`), garantindo merge 100% idempotente sem sobrescrever outros módulos nem regras pré-existentes do projeto alvo;
-- ADRs são prefixados por módulo (`ADR-reforge-<module>-*.md`), eliminando colisões de nome de arquivo.
+Quando múltiplos módulos de um monolito legado (`--module faturamento`, `--module estoque`) exportam seus bundles para o **mesmo repositório alvo**:
+- `constitution.md` utiliza marcadores HTML isolados por módulo (`<!-- codesteer-reforge:<module>:start -->` … `<!-- codesteer-reforge:<module>:end -->`), realizando merge 100% idempotente sem sobrescrever outros módulos nem regras próprias do projeto alvo;
+- ADRs são prefixados por módulo (`ADR-reforge-<module>-DIV-NNN-*.md`), eliminando colisões de nomes;
+- Recomenda-se usar `--output-dir reforge-handoff/<module>` (ou manter o mesmo diretório quando os slugs de fatia forem disjuntos) para manter cada módulo claramente organizado.

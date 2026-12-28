@@ -582,6 +582,14 @@ def test_delphi_cli_init_and_adapt_write_valid_gaps_schema_and_prove_sha256_immu
     assert adapt_payload["adapter"] == "delphi"
     assert adapt_payload["inventory"]["screen_count"] == 2
     assert Path(adapt_payload["inventory_written_path"]).is_relative_to(external_out.resolve())
+    assert Path(adapt_payload["data_catalog_path"]).is_relative_to(external_out.resolve())
+    assert Path(adapt_payload["surface_path"]).is_relative_to(external_out.resolve())
+    saved_delphi_catalog = read_yaml_file(Path(adapt_payload["data_catalog_path"]))
+    assert saved_delphi_catalog["source_adapter"] == "delphi"
+    assert {"clientes", "pedidos", "titulos_receber", "titulos_vencidos"}.issubset(
+        {t["name"] for t in saved_delphi_catalog["tables"]}
+    )
+    assert len(saved_delphi_catalog["embedded_queries"]) >= 3
     adapt_gaps_doc = read_yaml_file(Path(adapt_payload["gap_alerts_written_path"]))
     assert list(validator.iter_errors(adapt_gaps_doc)) == []
 
