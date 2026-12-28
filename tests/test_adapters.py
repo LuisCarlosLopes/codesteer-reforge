@@ -8,7 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from adapters.base import DetectionResult, LegacyScreenItem, NormalizedArtifacts, SourceAdapter
+from adapters.base import (
+    DetectionResult,
+    LegacyScreenItem,
+    NormalizedArtifacts,
+    SourceAdapter,
+)
 from adapters.default_atlas import DefaultAtlasAdapter
 from adapters.registry import AdapterRegistry, create_default_registry
 from scripts import adapter_runner
@@ -209,7 +214,7 @@ def test_p7_core_is_language_agnostic_no_vb6_or_delphi_coupling() -> None:
     assert inspected_files > 0
     assert violations == [], (
         "Violação da Regra P7 (núcleo agnóstico de linguagem): encontradas referências "
-        f"acopladas a stacks legadas fora de adapters/:\n" + "\n".join(violations)
+        "acopladas a stacks legadas fora de adapters/:\n" + "\n".join(violations)
     )
 
 
@@ -247,6 +252,22 @@ def test_adapter_runner_preserves_legacy_repo_sha256_immutability(
     assert saved_inventory["screen_count"] == 6
     assert len(saved_inventory["screens"]) == 6
 
+    data_catalog_path = Path(payload["data_catalog_path"])
+    surface_path = Path(payload["surface_path"])
+    assert data_catalog_path == (out_dir / "discovery" / "data-catalog.yaml").resolve()
+    assert surface_path == (out_dir / "discovery" / "surface.json").resolve()
+    assert data_catalog_path.is_file()
+    assert surface_path.is_file()
+
+    saved_catalog = read_yaml_file(data_catalog_path)
+    assert saved_catalog["version"] == 1
+    assert saved_catalog["source_adapter"] == "default_atlas"
+    assert all(not t["name"].startswith("/api/") for t in saved_catalog["tables"])
+
+    saved_surface = json.loads(surface_path.read_text(encoding="utf-8"))
+    assert saved_surface["counts"]["screens"] == 6
+    assert saved_surface["counts"]["tables"] == len(saved_catalog["tables"])
+
     # Prova matemática de imutabilidade absoluta (P3): 0 bytes alterados fora de .reforge/.
     after_hashes = snapshot_directory_hashes(synthetic_legacy_repo, exclude={".reforge"})
     assert after_hashes == before_hashes
@@ -260,6 +281,8 @@ def test_adapter_runner_preserves_legacy_repo_sha256_immutability(
         write_inventory=True,
     )
     assert Path(result["inventory_written_path"]).is_relative_to(external_out.resolve())
+    assert Path(result["data_catalog_path"]).is_relative_to(external_out.resolve())
+    assert Path(result["surface_path"]).is_relative_to(external_out.resolve())
     # Ignora apenas o .reforge criado no passo anterior.
     assert snapshot_directory_hashes(synthetic_legacy_repo, exclude={".reforge"}) == before_hashes
     assert before_strict != {}

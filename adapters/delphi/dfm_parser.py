@@ -68,6 +68,47 @@ _TABLE_NAME_PROP_SUFFIXES: tuple[str, ...] = (
     "storedprocname",
 )
 
+# Mapa de classes TField persistentes do Delphi (VCL/FireDAC/ADO/dbExpress/IBX) para tipo canônico.
+DELPHI_PERSISTENT_FIELD_TYPES: dict[str, str] = {
+    "tstringfield": "string",
+    "twidestringfield": "string",
+    "tfixedcharfield": "string",
+    "tfixedwidecharfield": "string",
+    "tmemofield": "text",
+    "twidememofield": "text",
+    "tbcdfield": "decimal",
+    "tfmtbcdfield": "decimal",
+    "tcurrencyfield": "decimal",
+    "tfloatfield": "float",
+    "tsinglefield": "float",
+    "textendedfield": "float",
+    "tintegerfield": "integer",
+    "tsmallintfield": "integer",
+    "twordfield": "integer",
+    "tshortintfield": "integer",
+    "tbytefield": "integer",
+    "tautoincfield": "integer",
+    "tlargeintfield": "bigint",
+    "tlongwordfield": "bigint",
+    "tbooleanfield": "boolean",
+    "tdatefield": "date",
+    "ttimefield": "time",
+    "tdatetimefield": "timestamp",
+    "tsqltimestampfield": "timestamp",
+    "tsqltimestampoffsetfield": "timestamp",
+    "tblobfield": "binary",
+    "tbytesfield": "binary",
+    "tvarbytesfield": "binary",
+    "tgraphicfield": "binary",
+    "tguidfield": "uuid",
+}
+
+# Extrai a tabela principal declarada após FROM em uma query SQL.
+_PRIMARY_FROM_TABLE_RE: re.Pattern[str] = re.compile(
+    r"\bFROM\s+[`\"'\[]?([A-Za-z_][A-Za-z0-9_.$]*)[`\"'\]]?",
+    re.IGNORECASE,
+)
+
 # Valores literais Delphi que nunca devem ser confundidos com nomes de handlers.
 _NON_HANDLER_LITERALS: frozenset[str] = frozenset({"true", "false", "nil"})
 
@@ -282,6 +323,121 @@ class DfmObject:
                         fragments.append(text)
         return fragments
 
+    def extract_sql_entries(self) -> list[dict[str, Any]]:
+        """Retorna fragmentos SQL com metadados do componente proprietário e tabelas."""
+        entries: list[dict[str, Any]] = []
+        for obj in self.iter_objects():
+            owner = obj.name or obj.class_name
+            for prop_name, prop_val in obj.properties.items():
+                prop_lower = prop_name.lower()
+                if any(
+                    prop_lower == suffix or prop_lower.endswith(f".{suffix}")
+                    for suffix in _SQL_TEXT_PROP_SUFFIXES
+                ):
+                    text = _flatten_sql_property_value(prop_val)
+                    if text.strip():
+                        entries.append(
+                            {
+                                "component": owner,
+                                "class_name": obj.class_name,
+                                "property": prop_name,
+                                "sql": text.strip(),
+                                "tables": extract_sql_tables(text),
+                            }
+                        )
+                elif prop_lower == "storedprocname" or prop_lower.endswith(".storedprocname"):
+                    proc_name = _normalize_table_identifier(_extract_plain_string(prop_val))
+                    if proc_name:
+                        entries.append(
+                            {
+                                "component": owner,
+                                "class_name": obj.class_name,
+                                "property": prop_name,
+                                "sql": f"EXEC {proc_name}",
+                                "tables": [proc_name],
+                                "is_stored_proc": True,
+                            }
+                        )
+        return entries
+
+    def extract_persistent_fields(self) -> list[dict[str, Any]]:
+        """Extrai definições tipadas de TField persistentes (Size, Precision, Required, LookupDataSet)."""
+        dataset_primary_table: dict[str, str] = {}
+        for obj in self.iter_objects():
+            if obj.name:
+                primary_tbl = _infer_primary_dataset_table(obj)
+                if primary_tbl:
+                    dataset_primary_table[obj.name.lower()] = primary_tbl
+
+        fields: list[dict[str, Any]] = []
+
+        def _walk(node: DfmObject, parent: DfmObject | None) -> None:
+            cls_lower = node.class_name.lower()
+            if cls_lower in DELPHI_PERSISTENT_FIELD_TYPES:
+                canonical_type = DELPHI_PERSISTENT_FIELD_TYPES[cls_lower]
+                field_name = _extract_plain_string(_get_prop_ci(node.properties, "FieldName"))
+                if field_name:
+                    size_val = _get_prop_ci(node.properties, "Size")
+                    prec_val = _get_prop_ci(node.properties, "Precision")
+                    req_val = _get_prop_ci(node.properties, "Required")
+                    lookup_ds = _extract_plain_string(
+                        _get_prop_ci(node.properties, "LookupDataSet")
+                    )
+                    lookup_key = _extract_plain_string(
+                        _get_prop_ci(node.properties, "LookupKeyFields")
+                    )
+                    key_fields = _extract_plain_string(
+                        _get_prop_ci(node.properties, "KeyFields")
+                    )
+
+                    length: int | None = None
+                    precision: int | None = None
+                    scale: int | None = None
+
+                    if canonical_type in {"string", "binary"}:
+                        if isinstance(size_val, int) and size_val >= 1:
+                            length = size_val
+                    elif canonical_type == "decimal":
+                        if isinstance(prec_val, int) and prec_val >= 1:
+                            precision = prec_val
+                        if isinstance(size_val, int) and size_val >= 0:
+                            scale = size_val
+                    elif canonical_type == "float":
+                        if isinstance(prec_val, int) and prec_val >= 1:
+                            precision = prec_val
+
+                    parent_table = _infer_primary_dataset_table(parent) if parent is not None else ""
+                    lookup_table = (
+                        dataset_primary_table.get(lookup_ds.lower(), "") if lookup_ds else ""
+                    )
+
+                    fields.append(
+                        {
+                            "object_name": node.name,
+                            "field_class": node.class_name,
+                            "field_name": field_name,
+                            "canonical_type": canonical_type,
+                            "size": size_val if isinstance(size_val, int) else None,
+                            "length": length,
+                            "precision": precision,
+                            "scale": scale,
+                            "required": bool(req_val) if isinstance(req_val, bool) else False,
+                            "lookup_dataset": lookup_ds or None,
+                            "lookup_table": lookup_table or None,
+                            "lookup_key_fields": lookup_key or None,
+                            "key_fields": key_fields or None,
+                            "dataset_name": parent.name if parent is not None else "",
+                            "dataset_class": parent.class_name if parent is not None else "",
+                            "table": parent_table or None,
+                        }
+                    )
+
+            for child in node.children:
+                _walk(child, node)
+
+        _walk(self, None)
+        return fields
+
     def extract_referenced_tables(self) -> list[str]:
         """Extrai nomes ordenados e deduplicados de tabelas/procedures referenciadas no DFM."""
         tables: set[str] = set()
@@ -304,6 +460,43 @@ class DfmObject:
                     sql_text = _flatten_sql_property_value(prop_val)
                     tables.update(extract_sql_tables(sql_text))
         return sorted(tables)
+
+
+def _get_prop_ci(properties: dict[str, Any], target_key: str) -> Any:
+    """Busca propriedade de DfmObject de forma case-insensitive."""
+    target_lower = target_key.lower()
+    for prop_name, prop_val in properties.items():
+        if prop_name.lower() == target_lower:
+            return prop_val
+    return None
+
+
+def _infer_primary_dataset_table(dataset_obj: DfmObject | None) -> str:
+    """Infere a tabela SQL principal de um componente TDataSet via TableName ou FROM."""
+    if dataset_obj is None:
+        return ""
+    for prop_name, prop_val in dataset_obj.properties.items():
+        prop_lower = prop_name.lower()
+        if prop_lower == "tablename" or prop_lower.endswith(".tablename"):
+            cleaned = _normalize_table_identifier(_extract_plain_string(prop_val))
+            if cleaned:
+                return cleaned
+    for prop_name, prop_val in dataset_obj.properties.items():
+        prop_lower = prop_name.lower()
+        if any(
+            prop_lower == suffix or prop_lower.endswith(f".{suffix}")
+            for suffix in _SQL_TEXT_PROP_SUFFIXES
+        ):
+            sql_text = _flatten_sql_property_value(prop_val)
+            from_match = _PRIMARY_FROM_TABLE_RE.search(sql_text)
+            if from_match:
+                cleaned = _normalize_table_identifier(from_match.group(1))
+                if cleaned:
+                    return cleaned
+            tables = extract_sql_tables(sql_text)
+            if tables:
+                return tables[0]
+    return ""
 
 
 def is_binary_dfm(data: bytes) -> bool:

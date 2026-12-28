@@ -192,6 +192,80 @@ def _extract_class_declarations(interface_section: str) -> list[dict[str, Any]]:
     return classes
 
 
+_SQL_STATEMENT_HINT_RE: re.Pattern[str] = re.compile(
+    r"\b(?:SELECT|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|EXEC(?:UTE)?)\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_pas_sql_fragments(cleaned_code: str) -> list[dict[str, Any]]:
+    """Extrai fragmentos SQL completos (com linha e tabelas) de literais e blocos SQL.Add no .pas."""
+    fragments: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    # 1. Blocos contíguos de chamadas `.Add('...')` / `.Append('...')`.
+    lines = cleaned_code.splitlines()
+    block_lines: list[str] = []
+    block_start_line = 0
+
+    def _flush_add_block() -> None:
+        nonlocal block_lines, block_start_line
+        if not block_lines:
+            return
+        combined = " ".join(" ".join(block_lines).split())
+        tables = extract_sql_tables(combined)
+        if tables and _SQL_STATEMENT_HINT_RE.search(combined):
+            key = combined.lower()
+            if key not in seen:
+                seen.add(key)
+                fragments.append(
+                    {
+                        "line": block_start_line,
+                        "sql": combined,
+                        "tables": tables,
+                    }
+                )
+        block_lines = []
+        block_start_line = 0
+
+    for idx, line in enumerate(lines, start=1):
+        add_match = _SQL_ADD_CALL_RE.search(line)
+        if add_match:
+            decoded = decode_delphi_string_literal(add_match.group(1)).strip()
+            if decoded:
+                if not block_lines:
+                    block_start_line = idx
+                block_lines.append(decoded)
+        else:
+            _flush_add_block()
+    _flush_add_block()
+
+    # 2. Expressões literais simples ou concatenadas (`'SELECT ...' + 'FROM ...'`).
+    for expr_match in _CONCAT_STRING_EXPR_RE.finditer(cleaned_code):
+        decoded = decode_delphi_string_literal(expr_match.group(0)).strip()
+        if not decoded or not _SQL_STATEMENT_HINT_RE.search(decoded):
+            continue
+        snippet = " ".join(decoded.split())
+        tables = extract_sql_tables(snippet)
+        if not tables:
+            continue
+        key = snippet.lower()
+        # Evita duplicar uma linha já incorporada em um bloco `.SQL.Add(...)` maior.
+        if key in seen or any(key in existing for existing in seen):
+            continue
+        seen.add(key)
+        line_no = cleaned_code[: expr_match.start()].count("\n") + 1
+        fragments.append(
+            {
+                "line": line_no,
+                "sql": snippet,
+                "tables": tables,
+            }
+        )
+
+    return fragments
+
+
 def _extract_pas_sql_tables(cleaned_code: str) -> list[str]:
     """Extrai referências a tabelas e procedures SQL em literais de string do .pas."""
     tables: set[str] = set()
@@ -260,6 +334,7 @@ def parse_pas_unit(content: str) -> dict[str, Any]:
             methods_by_class[canonical_cls].append(method_name)
 
     referenced_tables = _extract_pas_sql_tables(cleaned)
+    sql_fragments = _extract_pas_sql_fragments(cleaned)
 
     return {
         "unit_name": unit_name,
@@ -267,6 +342,7 @@ def parse_pas_unit(content: str) -> dict[str, Any]:
         "implemented_methods": implemented_methods,
         "methods_by_class": methods_by_class,
         "referenced_tables": referenced_tables,
+        "sql_fragments": sql_fragments,
     }
 
 
@@ -360,6 +436,15 @@ def link_dfm_and_pas(
         for table in pas_info.get("referenced_tables", []):
             merged_tables.setdefault(table.lower(), table)
 
+    # Ativa extract_sql_fragments() do DFM e mescla com fragmentos SQL da unit .pas.
+    sql_fragments: list[str] = list(dfm_obj.extract_sql_fragments())
+    if pas_info:
+        for frag in pas_info.get("sql_fragments", []):
+            sql_text = str(frag.get("sql") or "").strip()
+            if sql_text and sql_text not in sql_fragments:
+                sql_fragments.append(sql_text)
+
+    persistent_fields = dfm_obj.extract_persistent_fields()
     title = dfm_obj.caption.strip() or dfm_obj.name.strip() or dfm_obj.class_name.strip()
 
     return {
@@ -372,4 +457,6 @@ def link_dfm_and_pas(
         "unresolved_handlers": sorted(unresolved_handlers),
         "event_handlers": sorted(event_handler_labels),
         "referenced_tables": sorted(merged_tables.values()),
+        "sql_fragments": sql_fragments,
+        "persistent_fields": persistent_fields,
     }

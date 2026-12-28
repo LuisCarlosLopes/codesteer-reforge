@@ -70,9 +70,40 @@ class LegacyScreenItem:
         }
 
 
+@dataclass(frozen=True)
+class LegacyDataInventory:
+    """Inventário determinístico de banco de dados extraído de um repositório legado (As-Is)."""
+
+    project: str
+    source_adapter: str
+    sql_dialect: str = "ansi_sql"
+    tables: list[dict[str, Any]] = field(default_factory=list)
+    views: list[dict[str, Any]] = field(default_factory=list)
+    programmables: list[dict[str, Any]] = field(default_factory=list)
+    embedded_queries: list[dict[str, Any]] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serializa o inventário de dados para o contrato de `schemas/data-catalog.schema.json`."""
+        return {
+            "version": 1,
+            "project": self.project,
+            "source_adapter": self.source_adapter,
+            "sql_dialect": self.sql_dialect,
+            "tables": list(self.tables),
+            "views": list(self.views),
+            "programmables": list(self.programmables),
+            "embedded_queries": list(self.embedded_queries),
+        }
+
+
 @runtime_checkable
 class SourceAdapter(Protocol):
-    """Contrato obrigatório para qualquer adaptador de linguagem ou plataforma."""
+    """Contrato obrigatório para qualquer adaptador de linguagem ou plataforma.
+
+    Adaptadores concretos podem opcionalmente expor `extract_data_inventory(working_root, project="")`
+    para enriquecer `discovery/data-catalog.yaml`; o método permanece opcional no Protocol para
+    preservar retrocompatibilidade com adaptadores customizados.
+    """
 
     name: str
 
@@ -106,6 +137,31 @@ def to_legacy_screens_dict(
     if unreadable_binaries:
         payload["unreadable_binaries"] = list(unreadable_binaries)
     return payload
+
+
+def to_data_catalog_dict(
+    inventory: LegacyDataInventory | dict[str, Any],
+    project: str | None = None,
+    adapter_name: str | None = None,
+) -> dict[str, Any]:
+    """Normaliza `LegacyDataInventory` ou dicionário para o formato de `discovery/data-catalog.yaml`."""
+    raw = inventory.to_dict() if isinstance(inventory, LegacyDataInventory) else dict(inventory)
+    resolved_project = (project or str(raw.get("project") or "")).strip() or "legacy-project"
+    resolved_adapter = (
+        adapter_name or str(raw.get("source_adapter") or "")
+    ).strip() or "default_atlas"
+    sql_dialect = str(raw.get("sql_dialect") or "ansi_sql").strip() or "ansi_sql"
+
+    return {
+        "version": 1,
+        "project": resolved_project,
+        "source_adapter": resolved_adapter,
+        "sql_dialect": sql_dialect,
+        "tables": list(raw.get("tables") or []),
+        "views": list(raw.get("views") or []),
+        "programmables": list(raw.get("programmables") or []),
+        "embedded_queries": list(raw.get("embedded_queries") or []),
+    }
 
 
 def build_unreadable_binary_gap_rules(

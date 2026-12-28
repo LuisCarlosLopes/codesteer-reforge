@@ -432,6 +432,11 @@ def test_vb6_cli_init_and_adapt_write_valid_inventory_gaps_schema_and_sha256_imm
     assert adapt_payload["adapter"] == "vb6"
     assert adapt_payload["inventory"]["screen_count"] == 2
     assert Path(adapt_payload["inventory_written_path"]).is_relative_to(external_out.resolve())
+    assert Path(adapt_payload["data_catalog_path"]).is_relative_to(external_out.resolve())
+    assert Path(adapt_payload["surface_path"]).is_relative_to(external_out.resolve())
+    saved_vb6_catalog = read_yaml_file(Path(adapt_payload["data_catalog_path"]))
+    assert saved_vb6_catalog["source_adapter"] == "vb6"
+    assert {"clientes", "pedidos"}.issubset({t["name"] for t in saved_vb6_catalog["tables"]})
     adapt_gaps_doc = read_yaml_file(Path(adapt_payload["gap_alerts_written_path"]))
     assert list(validator.iter_errors(adapt_gaps_doc)) == []
 
