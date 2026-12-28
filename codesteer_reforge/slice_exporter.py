@@ -47,11 +47,14 @@ GHERKIN_SCENARIO_LINE_PATTERN: re.Pattern[str] = re.compile(
 )
 SLICE_ID_PATTERN: re.Pattern[str] = re.compile(r"^[a-z0-9][a-z0-9_-]*\Z")
 _SQL_DEFAULT_FORBIDDEN_TOKENS: tuple[str, ...] = (";", "--", "/*", "*/", "\n", "\r")
-_SQL_DEFAULT_EXPR_RE: re.Pattern[str] = re.compile(
+_SQL_DEFAULT_SIMPLE_RE: re.Pattern[str] = re.compile(
     r"^(?:CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME|LOCALTIMESTAMP|"
-    r"SYSDATE|NULL|TRUE|FALSE|[+-]?\d+(?:\.\d+)?|"
-    r"[A-Za-z_][A-Za-z0-9_]*\s*\(\s*(?:[A-Za-z0-9_., +*/-]|'(?:''|[^'])*')*\s*\))\Z",
+    r"SYSDATE|NULL|TRUE|FALSE|[+-]?\d+(?:\.\d+)?)\Z",
     re.IGNORECASE,
+)
+_SQL_DEFAULT_FUNC_NAME_RE: re.Pattern[str] = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\Z")
+_SQL_DEFAULT_ARG_ALLOWED_CHARS: frozenset[str] = frozenset(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_., +*/-"
 )
 
 
@@ -130,6 +133,44 @@ def _sanitize_sql_comment(text: Any) -> str:
     return " ".join(str(text).replace("\r", " ").replace("\n", " ").split())
 
 
+def _is_safe_sql_default_expr(text: str) -> bool:
+    """Valida em tempo linear O(N) se uma expressão DEFAULT SQL é segura (sem backtracking)."""
+    if not text or any(tok in text for tok in _SQL_DEFAULT_FORBIDDEN_TOKENS):
+        return False
+    if _SQL_DEFAULT_SIMPLE_RE.match(text):
+        return True
+    if not text.endswith(")"):
+        return False
+    open_idx = text.find("(")
+    if open_idx <= 0:
+        return False
+    func_name = text[:open_idx].strip()
+    if not _SQL_DEFAULT_FUNC_NAME_RE.match(func_name):
+        return False
+    args_str = text[open_idx + 1 : -1]
+    in_quote = False
+    idx = 0
+    length = len(args_str)
+    while idx < length:
+        ch = args_str[idx]
+        if in_quote:
+            if ch == "'":
+                if idx + 1 < length and args_str[idx + 1] == "'":
+                    idx += 2
+                    continue
+                in_quote = False
+            idx += 1
+            continue
+        if ch == "'":
+            in_quote = True
+            idx += 1
+            continue
+        if ch not in _SQL_DEFAULT_ARG_ALLOWED_CHARS:
+            return False
+        idx += 1
+    return not in_quote
+
+
 def _format_sql_default(value: Any) -> str:
     """Formata um valor DEFAULT de coluna em literal/expressão SQL segura."""
     if isinstance(value, bool):
@@ -142,10 +183,7 @@ def _format_sql_default(value: Any) -> str:
         # Só preserva literal já delimitado se não houver aspa simples desemparelhada no interior.
         if "'" not in inner.replace("''", "") and "\n" not in inner and "\r" not in inner:
             return text
-    if (
-        not any(tok in text for tok in _SQL_DEFAULT_FORBIDDEN_TOKENS)
-        and _SQL_DEFAULT_EXPR_RE.match(text)
-    ):
+    if _is_safe_sql_default_expr(text):
         return text
     escaped = text.replace("'", "''")
     return f"'{escaped}'"
