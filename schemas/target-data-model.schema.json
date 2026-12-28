@@ -1,0 +1,374 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://codesteer.dev/schemas/reforge/target-data-model.schema.json",
+  "title": "TargetDataModel",
+  "description": "Esquema completo tipado do banco de dados alvo (To-Be) com linhagem coluna-a-coluna fechada contra o catalogo legado e seeds iniciais.",
+  "type": "object",
+  "required": ["version", "project", "tables", "column_lineage"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Versao do schema do modelo de dados alvo."
+    },
+    "project": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Identificador do projeto modernizado."
+    },
+    "sql_dialect": {
+      "type": "string",
+      "enum": ["postgresql", "ansi_sql", "sqlserver", "mysql", "sqlite"],
+      "description": "Dialeto SQL usado para gerar blueprint/database/schema.sql."
+    },
+    "tables": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Tabelas transacionais, de auditoria, autenticacao e outbox do sistema alvo.",
+      "items": {
+        "type": "object",
+        "required": ["name", "bounded_context", "columns", "primary_key"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "description": "Nome fisico da tabela alvo em snake_case."
+          },
+          "bounded_context": {
+            "type": "string",
+            "minLength": 2,
+            "description": "Bounded context proprietario da tabela."
+          },
+          "description": {
+            "type": "string",
+            "description": "Responsabilidade da tabela no modelo alvo."
+          },
+          "columns": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Definicao completa e tipada das colunas da tabela alvo.",
+            "items": {
+              "type": "object",
+              "required": ["name", "logical_type", "sql_type", "nullable"],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]*$",
+                  "description": "Nome fisico da coluna em snake_case."
+                },
+                "logical_type": {
+                  "type": "string",
+                  "enum": [
+                    "uuid",
+                    "integer",
+                    "bigint",
+                    "decimal",
+                    "float",
+                    "boolean",
+                    "string",
+                    "text",
+                    "date",
+                    "time",
+                    "timestamp",
+                    "json",
+                    "binary",
+                    "enum"
+                  ],
+                  "description": "Tipo logico canonico da coluna."
+                },
+                "sql_type": {
+                  "type": "string",
+                  "minLength": 2,
+                  "description": "Tipo SQL exato para emissao de DDL (ex.: UUID, VARCHAR(32), NUMERIC(14,2), TIMESTAMPTZ)."
+                },
+                "length": {
+                  "type": ["integer", "null"],
+                  "minimum": 1,
+                  "description": "Tamanho maximo quando aplicavel (usado na checagem de perda de precisao/tamanho)."
+                },
+                "precision": {
+                  "type": ["integer", "null"],
+                  "minimum": 1,
+                  "description": "Precisao numerica total quando aplicavel."
+                },
+                "scale": {
+                  "type": ["integer", "null"],
+                  "minimum": 0,
+                  "description": "Casas decimais (escala) quando aplicavel."
+                },
+                "nullable": {
+                  "type": "boolean",
+                  "description": "Define se a coluna permite NULL."
+                },
+                "default": {
+                  "type": ["string", "number", "boolean", "null"],
+                  "description": "Expressao ou valor DEFAULT em SQL."
+                },
+                "allowed_values": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "description": "Valores permitidos para colunas enum ou de status."
+                },
+                "derived_formula": {
+                  "type": "string",
+                  "description": "Formula deterministica explicita quando a coluna e derivada ou calculada."
+                },
+                "description": {
+                  "type": "string",
+                  "description": "Significado de negocio e restricoes da coluna."
+                }
+              }
+            }
+          },
+          "primary_key": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 },
+            "description": "Colunas da chave primaria (todas devem existir em columns)."
+          },
+          "foreign_keys": {
+            "type": "array",
+            "description": "Chaves estrangeiras da tabela (validadas por integridade referencial fechada).",
+            "items": {
+              "type": "object",
+              "required": ["columns", "ref_table", "ref_columns"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "columns": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "string", "minLength": 1 }
+                },
+                "ref_table": { "type": "string", "minLength": 1 },
+                "ref_columns": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "string", "minLength": 1 }
+                },
+                "on_delete": {
+                  "type": "string",
+                  "enum": ["NO ACTION", "RESTRICT", "CASCADE", "SET NULL", "SET DEFAULT"]
+                },
+                "on_update": {
+                  "type": "string",
+                  "enum": ["NO ACTION", "RESTRICT", "CASCADE", "SET NULL", "SET DEFAULT"]
+                },
+                "external_boundary": {
+                  "type": "boolean",
+                  "description": "True apenas quando a tabela referenciada pertence explicitamente a outro sistema externo fora do escopo desta aplicacao."
+                }
+              }
+            }
+          },
+          "unique_constraints": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["columns"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "columns": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "string", "minLength": 1 }
+                }
+              }
+            },
+            "description": "Constraints UNIQUE (todas as colunas devem existir em columns)."
+          },
+          "check_constraints": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["expression"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "expression": { "type": "string", "minLength": 3 }
+              }
+            },
+            "description": "Constraints CHECK emitidas no DDL."
+          },
+          "indexes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "columns"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string", "minLength": 2 },
+                "columns": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "string", "minLength": 1 }
+                },
+                "unique": { "type": "boolean" },
+                "where": { "type": "string" }
+              }
+            },
+            "description": "Indices da tabela (todas as colunas devem existir em columns)."
+          }
+        }
+      }
+    },
+    "views_and_projections": {
+      "type": "array",
+      "description": "Read models, views SQL ou projecoes de leitura com fonte e query explicitas.",
+      "items": {
+        "type": "object",
+        "required": ["name", "kind", "source_tables", "sql_definition"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["view", "materialized_view", "read_table_projection"]
+          },
+          "source_tables": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "refresh_strategy": { "type": "string" },
+          "sql_definition": { "type": "string", "minLength": 10 },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "logical_type", "sql_type"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string", "minLength": 1 },
+                "logical_type": { "type": "string", "minLength": 1 },
+                "sql_type": { "type": "string", "minLength": 1 },
+                "description": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "column_lineage": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Mapa de linhagem fechado (As-Is -> To-Be) cobrindo 100% das tabelas/colunas do data-catalog.yaml e campos novos absorvidos.",
+      "items": {
+        "type": "object",
+        "required": ["verdict", "rationale"],
+        "additionalProperties": false,
+        "properties": {
+          "legacy_table": {
+            "type": ["string", "null"],
+            "description": "Nome da tabela no legado (obrigatorio exceto para NEW_FIELD)."
+          },
+          "legacy_column": {
+            "type": ["string", "null"],
+            "description": "Nome da coluna no legado (obrigatorio exceto para NEW_FIELD)."
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "MAP_DIRECT",
+              "TRANSFORM",
+              "MERGE_SPLIT",
+              "PROJECTION_ONLY",
+              "RETIRE_DATA",
+              "NEW_FIELD"
+            ],
+            "description": "Destino da coluna/dado na migracao para o modelo alvo."
+          },
+          "target_table": {
+            "type": ["string", "null"],
+            "description": "Tabela ou view destino no modelo alvo (nulo apenas para RETIRE_DATA)."
+          },
+          "target_column": {
+            "type": ["string", "null"],
+            "description": "Coluna destino no modelo alvo (nulo apenas para RETIRE_DATA)."
+          },
+          "transformation_rule": {
+            "type": "string",
+            "description": "Formula ou regra de conversao (obrigatoria para TRANSFORM e MERGE_SPLIT)."
+          },
+          "intended_divergence_id": {
+            "type": "string",
+            "pattern": "^DIV-[0-9]{3,}$",
+            "description": "ID da divergencia aprovada quando ha mudanca de granularidade, precisao ou semantica."
+          },
+          "approved_by": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Gate ou responsavel humano que aprovou o descarte ou mudanca semantica."
+          },
+          "rationale": {
+            "type": "string",
+            "minLength": 3,
+            "description": "Justificativa objetiva do mapeamento de dados."
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": { "verdict": { "const": "RETIRE_DATA" } },
+              "required": ["verdict"]
+            },
+            "then": {
+              "required": ["legacy_table", "legacy_column", "approved_by"]
+            }
+          },
+          {
+            "if": {
+              "properties": { "verdict": { "enum": ["TRANSFORM", "MERGE_SPLIT"] } },
+              "required": ["verdict"]
+            },
+            "then": {
+              "required": ["legacy_table", "legacy_column", "target_table", "target_column", "transformation_rule"]
+            }
+          },
+          {
+            "if": {
+              "properties": { "verdict": { "const": "MAP_DIRECT" } },
+              "required": ["verdict"]
+            },
+            "then": {
+              "required": ["legacy_table", "legacy_column", "target_table", "target_column"]
+            }
+          },
+          {
+            "if": {
+              "properties": { "verdict": { "const": "NEW_FIELD" } },
+              "required": ["verdict"]
+            },
+            "then": {
+              "required": ["target_table", "target_column"]
+            }
+          }
+        ]
+      }
+    },
+    "seed_datasets": {
+      "type": "array",
+      "description": "Conjuntos deterministicos de dados iniciais (usuarios, perfis, catalogos e massa de validacao).",
+      "items": {
+        "type": "object",
+        "required": ["table", "rows"],
+        "additionalProperties": false,
+        "properties": {
+          "table": { "type": "string", "minLength": 1 },
+          "description": { "type": "string" },
+          "rows": {
+            "type": "array",
+            "items": { "type": "object" }
+          }
+        }
+      }
+    }
+  }
+}
