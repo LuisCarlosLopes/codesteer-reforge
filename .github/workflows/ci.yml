@@ -65,6 +65,7 @@ jobs:
           uv run python scripts/adapter_runner.py --repo examples/order-release-reforge --json
           uv run python scripts/data_extractor.py --repo examples/order-release-reforge --json
           uv run python scripts/evidence.py inspect examples/order-release-reforge --view summary
+          uv run python scripts/release_sync.py verify --json
 
       - name: Verify readiness doctor and budgeted inspect CLI
         run: |

@@ -1,0 +1,271 @@
+name: Semantic Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force_bump:
+        description: "Forçar incremento semântico (ou 'auto' via Conventional Commits)"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - patch
+          - minor
+          - major
+
+permissions:
+  contents: read
+
+concurrency:
+  group: semantic-release-main
+  cancel-in-progress: false
+
+env:
+  PSR_PACKAGE: "python-semantic-release==10.7.0"
+
+jobs:
+  analyze:
+    name: Analyze Release State
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      should_publish: ${{ steps.detect.outputs.should_publish }}
+      publish_version: ${{ steps.detect.outputs.publish_version }}
+      publish_tag: ${{ steps.detect.outputs.publish_tag }}
+      should_open_pr: ${{ steps.next.outputs.should_open_pr }}
+      next_version: ${{ steps.next.outputs.next_version }}
+      next_tag: ${{ steps.next.outputs.next_tag }}
+    steps:
+      - name: Checkout repository with full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Detect newly merged Release PR on main
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+
+          if os.environ.get("EVENT_NAME") == "workflow_dispatch":
+              data = {"should_publish": False, "version": "", "tag": "", "reason": "manual_dispatch"}
+          else:
+              out = subprocess.check_output(
+                  [sys.executable, "scripts/release_sync.py", "detect-release", "--json"],
+                  text=True,
+              )
+              data = json.loads(out)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"should_publish={'true' if data.get('should_publish') else 'false'}\n")
+              fh.write(f"publish_version={data.get('version', '')}\n")
+              fh.write(f"publish_tag={data.get('tag', '')}\n")
+          print(json.dumps(data, ensure_ascii=False, indent=2))
+          PY
+
+      - name: Compute next semantic version
+        id: next
+        if: steps.detect.outputs.should_publish != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_BUMP: ${{ inputs.force_bump || 'auto' }}
+        run: |
+          LAST_RELEASED="$(uvx --from "$PSR_PACKAGE" semantic-release version --print-last-released | tr -d '\r\n' || true)"
+
+          BUMP_ARGS=()
+          case "$FORCE_BUMP" in
+            patch) BUMP_ARGS+=(--patch) ;;
+            minor) BUMP_ARGS+=(--minor) ;;
+            major) BUMP_ARGS+=(--major) ;;
+            auto) ;;
+            *)
+              echo "::error::Valor inválido para force_bump: $FORCE_BUMP"
+              exit 1
+              ;;
+          esac
+
+          NEXT_VERSION="$(uvx --from "$PSR_PACKAGE" semantic-release version --print "${BUMP_ARGS[@]}" | tr -d '\r\n' || true)"
+
+          echo "Última release publicada: '${LAST_RELEASED:-nenhuma}'"
+          echo "Próxima versão calculada: '${NEXT_VERSION:-nenhuma}'"
+
+          if [ -n "$NEXT_VERSION" ] && [ "$NEXT_VERSION" != "$LAST_RELEASED" ]; then
+            {
+              echo "should_open_pr=true"
+              echo "next_version=$NEXT_VERSION"
+              echo "next_tag=v$NEXT_VERSION"
+            } >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "should_open_pr=false"
+              echo "next_version="
+              echo "next_tag="
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+  publish-release:
+    name: Tag and Publish GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [analyze]
+    if: needs.analyze.outputs.should_publish == 'true'
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository with full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Verify synchronized versions and lockfile
+        env:
+          PUBLISH_VERSION: ${{ needs.analyze.outputs.publish_version }}
+        run: |
+          python3 scripts/release_sync.py verify --expected-version "$PUBLISH_VERSION" --json
+          uv sync --frozen
+
+      - name: Build distribution packages and SHA-256 checksums
+        run: |
+          rm -rf dist
+          uv build --out-dir dist
+          python3 scripts/release_sync.py checksums --dist-dir dist --output dist/SHA256SUMS.txt
+
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          PUBLISH_VERSION: ${{ needs.analyze.outputs.publish_version }}
+        run: |
+          python3 scripts/release_sync.py release-notes \
+            --changelog CHANGELOG.md \
+            --version "$PUBLISH_VERSION" \
+            --output "$RUNNER_TEMP/release-notes.md"
+
+      - name: Create Git tag and GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_TAG: ${{ needs.analyze.outputs.publish_tag }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          gh release create "$PUBLISH_TAG" \
+            dist/*.whl dist/*.tar.gz dist/SHA256SUMS.txt \
+            --target "$TARGET_SHA" \
+            --title "$PUBLISH_TAG" \
+            --notes-file "$RUNNER_TEMP/release-notes.md"
+
+  release-pr:
+    name: Open or Update Release PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [analyze]
+    if: needs.analyze.outputs.should_publish != 'true' && needs.analyze.outputs.should_open_pr == 'true'
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout repository with full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Apply semantic version bump and update CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_BUMP: ${{ inputs.force_bump || 'auto' }}
+          NEXT_VERSION: ${{ needs.analyze.outputs.next_version }}
+        run: |
+          BUMP_ARGS=()
+          case "$FORCE_BUMP" in
+            patch) BUMP_ARGS+=(--patch) ;;
+            minor) BUMP_ARGS+=(--minor) ;;
+            major) BUMP_ARGS+=(--major) ;;
+            auto) ;;
+            *)
+              echo "::error::Valor inválido para force_bump: $FORCE_BUMP"
+              exit 1
+              ;;
+          esac
+
+          uvx --from "$PSR_PACKAGE" semantic-release version \
+            --no-commit \
+            --no-tag \
+            --no-push \
+            --no-vcs-release \
+            "${BUMP_ARGS[@]}"
+
+          python3 scripts/release_sync.py verify --expected-version "$NEXT_VERSION" --json
+          uv sync --frozen
+
+      - name: Build Release PR description
+        env:
+          NEXT_VERSION: ${{ needs.analyze.outputs.next_version }}
+          NEXT_TAG: ${{ needs.analyze.outputs.next_tag }}
+        run: |
+          python3 scripts/release_sync.py release-notes \
+            --changelog CHANGELOG.md \
+            --version "$NEXT_VERSION" \
+            --output "$RUNNER_TEMP/pr-release-notes.md"
+
+          {
+            echo "## Semantic Release \`$NEXT_TAG\`"
+            echo ""
+            echo "Este Pull Request foi gerado automaticamente por **python-semantic-release**."
+            echo "Ao fazer merge na branch \`main\` (após a aprovação de todos os gates obrigatórios),"
+            echo "o workflow **Semantic Release** criará automaticamente a tag \`$NEXT_TAG\` e publicará"
+            echo "a GitHub Release com os artefatos \`.whl\`, \`.tar.gz\` e \`SHA256SUMS.txt\`."
+            echo ""
+            echo "### Arquivos sincronizados"
+            echo "- \`pyproject.toml\` (\`$NEXT_VERSION\`)"
+            echo "- \`codesteer_reforge/__init__.py\` (\`$NEXT_VERSION\`)"
+            echo "- \`.claude-plugin/plugin.json\`, \`.codex-plugin/plugin.json\`, \`.cursor-plugin/plugin.json\` (\`$NEXT_VERSION\`)"
+            echo "- \`uv.lock\`"
+            echo "- \`CHANGELOG.md\`"
+            echo ""
+            echo "### Notas desta versão"
+            echo ""
+            cat "$RUNNER_TEMP/pr-release-notes.md"
+          } > "$RUNNER_TEMP/pr-body.md"
+
+      - name: Create or update Release Pull Request
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
+        with:
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+          branch: release/next
+          delete-branch: true
+          add-paths: |
+            pyproject.toml
+            codesteer_reforge/__init__.py
+            .claude-plugin/plugin.json
+            .codex-plugin/plugin.json
+            .cursor-plugin/plugin.json
+            uv.lock
+            CHANGELOG.md
+          commit-message: "chore(release): ${{ needs.analyze.outputs.next_tag }}"
+          title: "chore(release): ${{ needs.analyze.outputs.next_tag }}"
+          body-path: ${{ runner.temp }}/pr-body.md
+          author: "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
+          committer: "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
