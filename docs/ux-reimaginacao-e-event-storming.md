@@ -1,143 +1,142 @@
-# Reengenharia de UX, Event Storming, OOUX e Orçamento KLM-GOMS
+# Reengenharia de UX Moderna (*Modern Task-First UX*), Event Storming, OOUX e UI Foundation Kit
 
-Este guia explica **por que** e **como** o **CodeSteer Reforge** evita a tradução mecânica 1:1 de telas e transforma fluxos legados fragmentados (por exemplo, **10 telas/modais antigos**) em **1 ou 2 workspaces modernos, rápidos e ergonômicos**, sem perder nenhuma regra de negócio.
-
----
-
-## 1. Por que sistemas legados têm telas demais?
-
-Sistemas desktop e web antigos (VB6, Delphi, WinForms, PHP/ASP clássicos) foram desenhados quase sempre com dois padrões históricos:
-
-1. **Design orientado a tabela (*Verb-Driven CRUD*):** cada tabela do banco ganhava seu próprio formulário (Cadastro de Cliente, Endereços, Limite de Crédito, Consulta de Títulos, Pedido, Itens, Liberação, Faturamento). Para completar **uma única tarefa**, o operador precisava abrir e fechar 6 a 10 janelas.
-2. **Antipadrão *Smart UI*:** regras de cálculo, validações fiscais e queries SQL ficavam escondidas dentro de eventos visuais (`Button_Click`, `OnBlur`, `Form_Load`). Por medo de quebrar essas regras escondidas, equipes costumavam apenas "copiar cada tela antiga para React" — preservando a lentidão e a fragmentação no sistema novo.
+Este guia explica como o **CodeSteer Reforge v2** elimina a tradução mecânica 1:1 de telas legadas e transforma fluxos fragmentados (por exemplo, **6 a 10 janelas/modais antigos**) em **uma aplicação web moderna multi-view centrada na tarefa**, limpa, acessível (WCAG AA), **livre de *AI/Spec Slop*** e validada em navegador antes de escrever a primeira linha de código de produção.
 
 ---
 
-## 2. O que é *Event Storming* (explicado de forma direta)
+## 1. Por que sistemas legados têm telas demais (e por que a v2 superou o dogma *keyboard-first*)
 
-**Event Storming** (criado por Alberto Brandolini) é uma técnica de modelagem de domínio que **esquece temporariamente telas, menus e tabelas** e foca apenas **no que acontece no negócio em ordem cronológica**.
+Sistemas legados (VB6, Delphi, WinForms, PHP/ASP clássicos) acumulam dois problemas estruturais:
+1. **Design orientado a tabela (*Verb-Driven CRUD*):** cada tabela do banco virava uma janela isolada (Cliente, Limite, Títulos, Estoque, Pedido, Liberação), forçando o operador a abrir e fechar várias telas para uma única decisão.
+2. **Antipadrão *Smart UI*:** validações e cálculos moravam dentro de eventos visuais (`Button_Click`, `OnExit`, `Form_Load`), induzindo equipes a copiar cada tela 1:1 por medo de quebrar regras ocultas.
 
-No Reforge, o agente `flow-synthesizer` aplica uma versão enxuta de *Event Storming* usando apenas **4 blocos**:
+Por outro lado, impor uma única postura rígida (*keyboard-first* com atalhos artificiais como `j`/`k`, `F2` ou interceptação de `Ctrl+F` em toda aplicação) também cria fricção quando os usuários reais trabalham em fluxos modernos com mouse + teclado nativo do navegador. Por isso, o **Reforge v2** adota **Modern Task-First UX**:
+- **Ergonomia guiada pela tarefa e pelo Briefing de UX do usuário** (nunca por dogma estético);
+- **Consolidação real `N → M`** comprovada pela redução de `screen_switches` e passos redundantes;
+- **Acessibilidade web nativa obrigatória** (`Tab`, `Shift+Tab`, `Enter`, `Escape`, `:focus-visible`, landmarks semânticos e contraste WCAG 2.1 AA);
+- **Atalhos de teclado customizados 100% *opt-in***;
+- **Zero *Spec/AI Slop* visível na interface**.
 
-| Bloco | O que significa | Exemplo real (Faturamento) |
+---
+
+## 2. *Event Storming* Leve → *Read Models* → OOUX (ORCA)
+
+O Reforge parte da pergunta *"o que o usuário precisa enxergar e decidir?"* em vez de *"quais telas existiam?"*:
+
+| Bloco (*Event Storming*) | Significado | Exemplo real (Liberação de Pedidos) |
 | --- | --- | --- |
-| **Evento de Domínio** *(passado)* | Algo importante que acabou de acontecer no negócio | `PedidoCriado`, `CreditoVerificado`, `PedidoAprovado`, `NotaEmitida` |
-| **Comando** *(ação)* | O gatilho que uma pessoa ou sistema dispara | `SolicitarAprovacao`, `AprovarPedido`, `RejeitarPedido` |
-| **Política / Invariante** *(regra)* | A regra que autoriza, bloqueia ou reage a um evento | *"Se total > limite disponível, exige aprovação de gerente"* |
-| **Read Model** *(visão para decidir)* | **O conjunto exato de dados que o usuário precisa enxergar naquele instante para tomar a decisão** | *Resumo do pedido + limite do cliente + títulos vencidos + margem* |
-
-### O pulo do gato: do *Read Model* para a Consolidação de Telas
+| **Evento de Domínio** | Fato relevante já ocorrido no negócio | `PedidoCriado`, `CreditoVerificado`, `PedidoAprovado` |
+| **Comando** | Ação disparada por pessoa ou sistema | `AprovarPedido`, `RejeitarPedido`, `AjustarDesconto` |
+| **Política / Invariante** | Regra que autoriza, calcula ou bloqueia | *"Se total > limite disponível ou inadimplência > 15 dias, exige alçada de gerente"* |
+| **Read Model** | Conjunto exato de informações necessárias para decidir naquele instante | *Pedido + limite disponível + títulos vencidos + margem líquida* |
 
 ```mermaid
 flowchart LR
     subgraph Legacy["Legado - 6 Telas Separadas por Tabela"]
         T1["1. Buscar Pedido"]
-        T2["2. Abrir Ficha Cliente"]
-        T3["3. Abrir Titulos em Aberto"]
-        T4["4. Checar Estoque"]
-        T5["5. Tela Liberacao Credito"]
-        T6["6. Tela Emitir Nota"]
+        T2["2. Ficha do Cliente"]
+        T3["3. Titulos em Aberto"]
+        T4["4. Estoque"]
+        T5["5. Liberacao Credito"]
+        T6["6. Planilha Margem (Shadow IT)"]
     end
 
-    subgraph EventStorming["Event Storming - Fluxo de Decisao"]
-        RM["Read Model Unificado - Pedido + Limite + Inadimplencia + Estoque"]
-        CMD["Comando - Aprovar ou Rejeitar Pedido"]
-        INV["Invariante - Regra de Alcada e Saldo"]
-        EVT["Evento - PedidoAprovado"]
-        RM --> CMD
-        CMD --> INV
-        INV --> EVT
+    subgraph EventStorming["Event Storming - Momento de Decisao"]
+        RM["Read Model Unificado - Pedido + Risco + Margem"]
+        CMD["Comando - Aprovar ou Rejeitar"]
+        INV["Invariante - Alcada e Inadimplencia"]
+        RM --> CMD --> INV
     end
 
-    subgraph ModernUX["Workspace Unico - OOUX"]
-        WS["Workspace Liberacao de Pedidos - Lista Lateral + Painel de Risco + Acao em 1 Atalho"]
+    subgraph ModernUX["Modern Task-First UX - App Multi-View OOUX"]
+        WS["App Shell (Sidebar/Topbar) - Fila Operacional + Detalhe Contextual + Drawers"]
     end
 
-    Legacy --> EventStorming
-    EventStorming --> ModernUX
+    Legacy --> EventStorming --> ModernUX
 ```
 
-Quando você mapeia o **Read Model**, fica óbvio que o operador não queria "navegar por 6 telas": ele queria **tomar uma decisão informada**. Tudo que alimenta aquela decisão pertence ao mesmo workspace.
+Sobre os *Read Models*, a skill **`ux-reimaginer`** aplica **OOUX (método ORCA)** — **O**bjects (Object Hubs), **R**elationships (conexões navegáveis sem perder contexto), **C**alls-to-Action (ações contextuais) e **A**ttributes (dados críticos imediatos + *Progressive Disclosure* em drawers/abas) — e grava `reimagine/ux-consolidation-map.yaml` em uma única passagem limpa.
 
 ---
 
-## 3. Do Event Storming ao OOUX (Processo ORCA)
+## 3. Perfis de UX, Modos de Superfície e *App Shell*
 
-Depois que o `flow-synthesizer` identifica os *Read Models* e *Comandos*, o agente `ux-consolidator` aplica **OOUX (*Object-Oriented UX* — método ORCA)** para organizar a interface em volta dos **objetos reais do negócio**, e não de menus fragmentados:
+Em `reimagine/ux-consolidation-map.yaml`, cada projeto e workspace escolhe conscientemente sua identidade operacional conforme o **Briefing de Visão de UX** coletado na Fase 1:
 
-1. **O — *Objects* (Objetos centrais):** os agregados principais viram **Object Hubs** (ex.: `Pedido`, `Cliente`, `Fatura`).
-2. **R — *Relationships* (Relacionamentos):** conexões navegáveis no mesmo contexto (ex.: dentro do `Pedido`, vejo `Cliente`, `Títulos` e `Itens` em painéis laterais ou abas sem perder o contexto).
-3. **C — *Calls-to-Action* (Ações/Comandos):** os *Comandos* do Event Storming viram ações contextuais com atalho de teclado (ex.: `Aprovar`, `Rejeitar`, `Editar Item`).
-4. **A — *Attributes* (Atributos):** exatamente os campos do *Read Model* necessários para operar com segurança, divididos em:
-   - **Visíveis imediatamente** (críticos para a decisão);
-   - **Revelação progressiva (*Progressive Disclosure*)** em *drawers* ou seções recolhíveis (campos raros, auditoria, históricos).
-
-### Padrões Estruturais de Consolidação no Reforge
-- **Master-Detail / Split-View:** lista densa à esquerda/topo e detalhe operacional completo no painel principal (elimina idas e vindas entre "Tela de Busca" e "Tela de Edição").
-- **Slide-Over Drawers:** substituem pilhas de modais bloqueantes quando é preciso consultar detalhes secundários sem sair do fluxo.
-- **Inline Grid Editing & Batch Actions:** substitui o padrão antigo de "clicar na linha → abrir modal → alterar 1 campo → salvar → voltar para a grade".
-- **Absorção de *Shadow IT*:** colunas ou conferências que o operador fazia numa planilha Excel paralela passam a existir nativamente como colunas calculadas ou alertas no workspace.
+- **Perfis UX (`ux_profile`):**
+  - `modern-saas` *(padrão)*: visual SaaS contemporâneo equilibrado, espaçamento confortável, cards de KPI sóbrios, tabela limpa e painel/drawer de detalhe;
+  - `executive-clean`: foco gerencial/analítico com hierarquia clara e leitura rápida;
+  - `guided-workflow`: fluxos assistidos por etapas, formulários progressivos e validação contextual;
+  - `dense-operations`: alta densidade informacional com alternância `compact` / `comfortable` para mesas de operação intensiva (evolução opt-in da antiga Postura Soberana).
+- **Modos de Superfície (`surface_mode`):** `operate` *(padrão)*, `read`, `persuade` ou `experience`.
+- **Shell de Navegação (`navigation_shell`):** `sidebar` *(padrão)*, `topbar` ou `focused`, renderizando rotas reais multi-view (`#/fila`, `#/clientes`, `#/configuracoes`, etc.) a partir das `views` declaradas no mapa de consolidação.
 
 ---
 
-## 4. Postura Soberana e Eficiência de *Power Users*
+## 4. Atalhos de Teclado Estritamente *Opt-In*
 
-Um erro grave ao modernizar sistemas corporativos é aplicar estética de **aplicativo de consumo** (muito espaço em branco, cards gigantes, tudo escondido em menus de mouse) num sistema que o operador usa **6 a 8 horas por dia**.
+No Reforge v2, **nenhum atalho customizado é imposto por padrão**:
 
-O agente `interaction-designer` segue o princípio da **Postura Soberana** (Alan Cooper, *About Face*):
-
-1. **Alta Densidade Informacional com *Density Toggle*:** grades tabulares ricas, cabeçalhos fixos, colunas configuráveis e alternância entre modo `compact` (padrão operacional) e `comfortable`.
-2. **Arquitetura *Keyboard-First*:**
-   - Todo fluxo principal deve ser executável **100% pelo teclado** (sem forçar alternância constante teclado↔mouse).
-   - Uso de **WAI-ARIA Roving Tabindex** em grades e **Command Palette** sensível ao contexto (`Ctrl+K` / `Cmd+K` com fallback `Alt+K`).
-   - Suporte a **copy/paste tabular compatível com Excel/CSV**.
-3. **Prevenção de Conflitos de Browser:** aplicações desktop antigas usavam teclas de função que colidem com navegadores modernos. A especificação de interação declara explicitamente o tratamento de cada conflito:
-   - **`F2`:** interceptar com `preventDefault()` dentro de células de grid para entrar em modo de edição inline.
-   - **`F5` / `Ctrl+R`:** interceptar/proteger quando houver *dirty state* não salvo.
-   - **`Ctrl+F`:** capturar dentro de grids virtualizados para abrir a busca/filtro real de dados (não apenas o texto visível no DOM).
-   - **`?`:** abrir cola rápida de atalhos do workspace.
+1. **Sem solicitação explícita no Briefing de UX (`keyboard_shortcuts` vazio):**
+   - A aplicação oferece navegação web nativa completa (`Tab`, `Enter`, `Space`, `Escape`, foco visível com `:focus-visible`, `aria-label` e landmarks `<header>`, `<nav>`, `<main>`).
+   - É **estritamente proibido** sequestrar atalhos nativos do navegador (`Ctrl+F`, `F5`, `Ctrl+R`). O validador determinístico `prototype_check.py` falha imediatamente com **`PROTO_UNREQUESTED_BROWSER_HIJACK`** se detectar `preventDefault()` não solicitado nessas teclas.
+   - Evita-se poluição visual com dezenas de badges `<kbd>` espalhados pela tela (`PROTO_EXCESSIVE_KBD_CLUTTER`).
+2. **Quando o usuário solicita atalhos *opt-in* explicitamente:**
+   - Os atalhos são declarados em `ux-consolidation-map.yaml`;
+   - Apenas esses atalhos declarados exigem mitigação explícita de conflito com o navegador (`preventDefault()` / guarda `beforeunload` para estado sujo) e documentação discreta.
 
 ---
 
-## 5. Orçamento KLM-GOMS (Prova Objetiva de Melhoria)
+## 5. *UI Foundation Kit* (`scaffold-prototype` + `preview`)
 
-Não basta "achar que a tela nova ficou melhor". O Reforge mede o ganho ergonômico usando o modelo clássico **KLM-GOMS (*Keystroke-Level Model*)** executado deterministicamente pelo script `scripts/klm_calc.py`.
+Para evitar que cada LLM gere HTML monolítico inconsistente do zero, o Reforge v2 embarca o ***UI Foundation Kit*** 100% offline em `codesteer_reforge/ui_kit/`:
 
-### Tempos-padrão do modelo KLM utilizados em `klm_calc.py`
-| Operador | Significado | Duração Padrão |
-| --- | --- | --- |
-| `K` | Pressionamento de tecla ou clique simples | `0.28s` (ajustável por perfil, ex.: digitador experiente `0.20s`) |
-| `P` | Apontar o mouse para um elemento/botão na tela | `1.10s` |
-| `H` | *Homing* — mover a mão entre teclado e mouse | `0.40s` |
-| `M` | Preparo mental / decisão ou busca visual entre telas | `1.35s` |
-| `W` | Espera de sistema / troca de janela modal / carregamento | Informado por tarefa (ex.: `0.50s`–`2.00s`) |
+- `tokens.css`: sistema de design tokens semânticos em `:root` com contraste validado WCAG 2.1 AA (`>= 4.5:1`), `font-variant-numeric: tabular-nums` e suporte a tema/densidade;
+- `components.css`: biblioteca de componentes modernos (App Shell, sidebar/topbar responsiva, filtros, tabela limpa, master-detail, drawers, modais, badges semânticos, estados `empty`/`loading`/`error`/`disabled`/`dirty` e widget recolhido `[data-reforge-inspector]`);
+- `app_shell.js`: roteador hash multi-view, gerenciamento de estado local de simulação, controle de drawer/modal acessível e painel recolhido **`Reforge Preview Tools`**;
+- `icons.py`: ícones SVG inline leves (zero CDN, zero fontes externas);
+- `scaffolder.py` + `preview_server.py`: geram `.reforge/prototype/` e servem localmente em `127.0.0.1` em Python puro.
 
-### Critério de Aprovação no `ux-ergonomics-judge`
-Para aprovar uma consolidação `N → M`, o novo workspace deve:
-- Reduzir ou manter o tempo KLM estimado frente ao baseline legado (idealmente queda >= 30% em fluxos repetitivos);
-- Reduzir trocas de tela/modal e operadores `H` (teclado↔mouse);
-- Não introduzir conflitos de atalho não tratados nem perder visibilidade de regras críticas.
+```bash
+# 1. Gerar base multi-view moderna a partir de reimagine/ux-consolidation-map.yaml
+codesteer-reforge scaffold-prototype --repo /caminho/do/legado
 
----
+# 2. Customizar apenas os dados e interações de domínio em .reforge/prototype/app.js e index.html
+# 3. Validar deterministicamente (0 CDN, zero Spec Slop, WCAG AA, multi-view)
+codesteer-reforge prototype-check /caminho/do/legado --strict
 
-## 6. Regra do Protótipo Clicável Pré-Código (Gate 2)
-
-Antes que qualquer linha de código de produção seja gerada na stack alvo, o `interaction-designer` produz um **protótipo HTML/JS estático e autocontido** em `.reforge/prototype/index.html` com dados de exemplo realistas e atalhos funcionando.
-
-No **Gate 2 (HITL)**, o usuário ou operador real testa esse protótipo para responder:
-1. *"Tudo o que eu precisava ver das antigas 10 telas está aqui sem poluição?"*
-2. *"Os atalhos e a sequência de digitação funcionam no meu ritmo de trabalho?"*
-3. *"Faltou algum campo ou exceção que eu só fazia na planilha paralela?"*
-
-Ajustar um protótipo HTML antes do código custa minutos; refazer frontend + BFF + testes depois custa dias.
+# 4. Abrir no navegador para aprovação humana no Gate 2 (somente loopback 127.0.0.1)
+codesteer-reforge preview --repo /caminho/do/legado --port 8765
+```
 
 ---
 
-## 7. Sistema Visual (`DESIGN.md`), `surface_mode`, `prototype_check.py` e Impeccable Opcional (ADR-009)
+## 6. Zero *Spec/AI Slop* na UI, Rastreabilidade Invisível `data-reforge-*` e Widget `[data-reforge-inspector]`
 
-Além da consolidação estrutural e do ganho KLM-GOMS, o Reforge garante um piso determinístico de qualidade visual e acessibilidade:
+Um protótipo apresentado ao cliente no Gate 2 deve parecer **um produto real de software**, nunca um rascunho técnico de engenharia reversa:
 
-1. **Modos de Superfície (`surface_mode`):** cada workspace em `ux-consolidation-map.yaml` pode declarar `operate` *(padrão — Postura Soberana)*, `read`, `persuade` ou `experience`, evitando impor grades densas em fluxos externos de leitura/conversão sem relaxar o rigor em módulos operacionais.
-2. **Contrato Visual (`.reforge/reimagine/DESIGN.md`):** criado antes do HTML (sempre dentro de `.reforge/`, preservando **P3**), define tokens semânticos CSS em `:root`, tipografia com `tabular-nums`, escala de densidade `compact`/`comfortable`, matriz de estados (`empty`, `loading`, `error`, `disabled`, `dirty`), contraste WCAG 2.1 AA (`>= 4.5:1`) e regras anti-slop. No `codesteer-reforge export`, esse `DESIGN.md` segue junto dentro da *Thin Slice* para orientar a implementação na nova stack.
-3. **Validador Determinístico (`codesteer-reforge prototype-check` / `scripts/prototype_check.py`):** em Python puro (Linux/Windows/macOS, 0 CDN, 100% offline), audita autocontenção, densidade `compact`/`comfortable` em `operate`, mitigação real de teclado (`preventDefault`/`beforeunload`/ARIA), presença dos `SH-*` declarados, cálculo matemático de contraste WCAG 2.1 AA nos tokens `:root` e higiene anti-slop.
-4. **Integração Opcional com [`pbakaus/impeccable`](https://github.com/pbakaus/impeccable):** quando o time já possui o Impeccable instalado (detectado de forma não-bloqueante em `codesteer-reforge doctor`), pode executar `codesteer-reforge prototype-check . --with-impeccable` para somar suas 63 regras determinísticas anti-slop em modo *read-only* sobre `.reforge/prototype/index.html`, ou usar seu vocabulário de refinamento (`critique`, `audit`, `harden`, `clarify`, `polish`) no Gate 2 e na construção do novo app — sempre subordinado ao `klm_calc.py` e ao `ux-ergonomics-judge` em workspaces `operate`.
+1. **Proibição determinística de *Spec Slop* visível (`PROTO_VISIBLE_SPEC_SLOP`):**
+   O `scripts/prototype_check.py` extrai o texto visível da UI do produto (ignorando `<script>`, `<style>` e o widget isolado `[data-reforge-inspector]`) e **bloqueia** qualquer ocorrência de:
+   - Códigos internos do Reforge (`BR-001`, `SH-001`, `SCR-001`, `DIV-001`, `WS-001`);
+   - Jargão interno de especificação (`KLM:`, `Roving Tabindex`, `state_guard`, `beforeunload`);
+   - Códigos internos de erro (`ERR_*`);
+   - Identificadores técnicos em `snake_case` (como `net_total`, `discount_pct`, `financial_override_reason` ou termos `(snake_case)`).
+2. **Rastreabilidade determinística invisível (`data-reforge-*`):**
+   Em vez de imprimir `SH-001` ou `BR-002` na tela, o protótipo usa atributos HTML silenciosos nos elementos de domínio:
+   - `data-reforge-shadow="SH-001"` — comprova que a regra de *Shadow IT* absorvida está presente na UI;
+   - `data-reforge-rule="BR-002"` — vincula o elemento/validação à regra do ledger.
+3. **Widget Isolado Recolhido (`[data-reforge-inspector]` — *Reforge Preview Tools*):**
+   Controles exclusivos da revisão do Gate 2 (como trocar perfil simulado `Analista` / `Gerente`, alternar estados `vazio`/`erro` ou inspecionar quais regras/Shadow IT estão mapeados na tela) vivem dentro de um drawer/botão discreto e recolhido por padrão marcado com `data-reforge-inspector`. Assim, a interface do produto fica 100% limpa e pronta para validação real.
+
+---
+
+## 7. Orçamento KLM-GOMS e Juiz `ux-quality-judge` (100% Read-Only)
+
+- **`scripts/klm_calc.py`:** mede a redução real de tempo operacional ($K, P, H, M, W$) e de trocas de tela (`screen_switches`) frente ao baseline legado, sem punir interações naturais com mouse quando o fluxo consolidado entrega ganho claro ao usuário.
+- **`ux-quality-judge` (100% read-only):** substitui o antigo `ux-ergonomics-judge` na v2. Avalia em paralelo ao `chesterton-sentinel`:
+  1. Consolidação real `N → M` e queda de `screen_switches`;
+  2. Clareza do *App Shell* e navegação multi-view funcional;
+  3. Ausência total de *Spec/AI Slop* visível (`prototype-check --strict` limpo);
+  4. Acessibilidade web nativa (WCAG 2.1 AA, foco visível, semântica) e conformidade com `DESIGN.md`;
+  5. Mitigação correta apenas para atalhos *opt-in* declarados (e zero sequestro não solicitado do browser).
+- **Integração Opcional com [`pbakaus/impeccable`](https://github.com/pbakaus/impeccable):** permanece suportada em modo *read-only* via `codesteer-reforge prototype-check . --with-impeccable` quando instalada, sem ser dependência obrigatória.

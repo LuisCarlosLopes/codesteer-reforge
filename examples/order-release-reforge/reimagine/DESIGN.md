@@ -1,51 +1,52 @@
-# DESIGN.md — Sistema Visual de Referência (`WS-001` — Liberação de Pedidos)
+# DESIGN.md — Sistema Visual de Referência (`WS-001` — Central de Liberação de Pedidos)
 
-- **Workspace:** `WS-001` — Workspace de Liberação de Pedidos
-- **Modo de Superfície (`surface_mode`):** `operate` (Postura Soberana — uso contínuo 6–8h/dia por analistas financeiros e gerentes comerciais)
-- **Protótipo de Referência:** `prototype/index.html`
-- **Acessibilidade Alvo:** WCAG 2.1 AA (texto normal `>= 4.5:1`, texto grande e controles `>= 3.0:1`, operação 100% *keyboard-first*)
-
----
-
-## 1. Direção Visual e Princípios Anti-Slop
-
-- **Princípio regente:** precisão operacional, escaneabilidade imediata e contenção visual — os dados financeiros (total, limite disponível, inadimplência e margem líquida `SH-001`) conduzem a hierarquia, nunca ornamentos ou cards decorativos.
-- **Anti-slop obrigatório:**
-  - Proibido usar gradientes decorativos, cards aninhados em cards ou excesso de espaço em branco que force rolagem horizontal/vertical em operação normal;
-  - Proibido usar cinza de baixo contraste sobre fundo colorido;
-  - Toda coluna numérica, monetária ou percentual deve aplicar `font-variant-numeric: tabular-nums` e alinhamento à direita para comparação vertical instantânea;
-  - Anéis de foco (`:focus-visible`) devem ser nítidos e nunca removidos com `outline: none` sem substituto equivalente.
+- **Workspace:** `WS-001` — Central de Liberação de Pedidos
+- **Perfil de Experiência (`ux_profile`):** `modern-saas` sobre *UI Foundation Kit*
+- **Estrutura de Navegação (`navigation_shell`):** `sidebar` multi-view (`Visão Geral`, `Liberação de Pedidos`, `Clientes & Crédito`)
+- **Protótipo de Referência:** `prototype/index.html` (+ `tokens.css`, `components.css`, `app_shell.js`, `prototype-data.js`)
+- **Acessibilidade Alvo:** WCAG 2.1 AA (contraste de texto normal `>= 4.5:1`, foco visível via `:focus-visible`, navegação nativa por teclado sem sequestro de atalhos do navegador)
 
 ---
 
-## 2. Tokens Semânticos de Cor (`:root`)
+## 1. Direção Visual, *Modern Task-First UX* e Anti-Slop
+
+- **Princípio regente:** clareza hierárquica, escaneabilidade imediata e decisão em contexto — o analista enxerga fila, risco de crédito, inadimplência e margem líquida na mesma superfície com painel lateral (*Slide-Over Drawer*), sem janelas bloqueantes e sem planilhas paralelas.
+- **Zero *Spec/AI Slop* visível na interface:**
+  - É proibido exibir códigos internos de especificação (`BR-*`, `SH-*`, `WS-*`, `SCR-*`, `DIV-*`), códigos técnicos de erro (`ERR_*`), jargão KLM ou nomes de coluna em `snake_case` no texto visível do produto;
+  - A rastreabilidade de regras e *Shadow IT* vive exclusivamente em atributos semânticos invisíveis (`data-reforge-rule`, `data-reforge-shadow`) e no painel recolhido `[data-reforge-inspector]`;
+  - Atalhos de teclado customizados são estritamente *opt-in* (`keyboard_shortcuts: []` neste projeto), preservando 100% dos atalhos nativos do navegador (`Ctrl+F`, `F5`, `Ctrl+R`).
+- **Higiene visual:**
+  - Zero dependências de CDN ou fontes externas;
+  - Alinhamento numérico consistente com `font-variant-numeric: tabular-nums` em valores monetários e percentuais;
+  - Anéis de foco nítidos com `:focus-visible` (nunca remover foco sem substituto equivalente).
+
+---
+
+## 2. Tokens Semânticos de Cor (`prototype/tokens.css`)
 
 | Token | Valor | Papel Semântico | Contraste Alvo |
 | --- | --- | --- | --- |
-| `--bg-app` | `#f4f6f8` | Fundo geral da aplicação | Superfície neutra fria |
-| `--bg-surface` | `#ffffff` | Superfície principal de grade e painéis | Base para `--text-primary` (`17.85:1`) |
-| `--bg-subtle` | `#f8fafc` | Cabeçalhos de tabela e blocos secundários | Base para `--text-secondary` (`7.58:1` sobre `#ffffff`) |
-| `--bg-hover` | `#eff6ff` | Realce de hover na grade operacional | Sutil sem perder leitura |
-| `--bg-selected` | `#dbeafe` | Linha ativa selecionada | Diferenciação clara do foco |
-| `--border` | `#d8e0ea` | Divisórias sutis de grade e painéis | Separador discreto |
-| `--border-strong` | `#94a3b8` | Bordas de controles e inputs ativos | Visível em monitores corporativos |
-| `--text-primary` | `#0f172a` | Texto principal e valores críticos | `17.85:1` sobre `--bg-surface` (`16.48:1` sobre `--bg-app`) |
-| `--text-secondary` | `#475569` | Metadados e rótulos auxiliares | `7.58:1` sobre `--bg-surface` |
-| `--accent` | `#1d4ed8` | Ação primária e anel de foco | `>= 4.5:1` com texto branco (`#ffffff`) |
-| `--ok-bg` / `--ok-text` | `#dcfce7` / `#166534` | Pedido apto / margem saudável | `6.49:1` (`>= 4.5:1`) |
-| `--warn-bg` / `--warn-text` | `#fef3c7` / `#92400e` | Alçada gerencial (`BR-001`) / atenção | `6.37:1` (`>= 4.5:1`) |
-| `--danger-bg` / `--danger-text` | `#fee2e2` / `#991b1b` | Bloqueio por atraso (`BR-002`) / erro | `6.80:1` (`>= 4.5:1`) |
-| `--info-bg` / `--info-text` | `#e0f2fe` / `#075985` | Contexto de risco e *Shadow IT* (`SH-001`) | `6.59:1` (`>= 4.5:1`) |
+| `--bg-app` | `#f5f7fb` | Fundo geral da aplicação | Superfície neutra limpa |
+| `--bg-surface` | `#ffffff` | Superfície principal de tabelas, cards e drawer | Base para `--text-primary` (`17.85:1`) |
+| `--bg-subtle` | `#f8fafc` | Cabeçalhos de tabela e blocos auxiliares | Base para `--text-secondary` (`7.58:1` sobre `#ffffff`) |
+| `--border` | `#e2e8f0` | Divisórias sutis de tabela e painéis | Separação limpa |
+| `--border-strong` | `#94a3b8` | Bordas de controles e inputs ativos | Leitura clara em monitores corporativos |
+| `--text-primary` | `#0f172a` | Títulos, nomes e valores principais | `>= 16.0:1` |
+| `--text-secondary` | `#475569` | Metadados, subtítulos e legendas | `7.58:1` sobre `--bg-surface` |
+| `--text-muted` | `#526075` | Informações terciárias | `>= 6.0:1` sobre `--bg-surface` |
+| `--accent` / `--accent-text` | `#1d4ed8` / `#ffffff` | Ação primária e item ativo de navegação | `6.70:1` (`>= 4.5:1`) |
+| `--ok-bg` / `--ok-text` | `#dcfce7` / `#166534` | Pedido apto para liberação / margem saudável | `6.49:1` (`>= 4.5:1`) |
+| `--warn-bg` / `--warn-text` | `#fef3c7` / `#92400e` | Pedido aguardando alçada gerencial | `6.37:1` (`>= 4.5:1`) |
+| `--danger-bg` / `--danger-text` | `#fee2e2` / `#991b1b` | Pendência financeira (> 15 dias) / rejeição | `6.80:1` (`>= 4.5:1`) |
+| `--info-bg` / `--info-text` | `#e0f2fe` / `#075985` | Indicadores financeiros e margem calculada | `6.59:1` (`>= 4.5:1`) |
 
 ---
 
-## 3. Tipografia e Escala de Densidade
+## 3. Tipografia e Espaçamento
 
 - **Família Sans (sistema, 0 CDN):** `-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`
-- **Família Mono / Numérica:** `ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace` com `font-variant-numeric: tabular-nums`
-- **Modos de Densidade:**
-  - `compact` *(padrão operacional)*: `--font-size-base: 13px`, `--row-pad-y: 6px`, `--row-pad-x: 10px`, `--panel-gap: 10px`, `--card-pad: 12px`.
-  - `comfortable` *(alternativa acessível)*: `--font-size-base: 14px`, `--row-pad-y: 11px`, `--row-pad-x: 14px`, `--panel-gap: 16px`, `--card-pad: 16px`.
+- **Família Numérica / Mono:** `ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace` com `font-variant-numeric: tabular-nums`
+- **Escala padrão `modern-saas`:** `--font-size-base: 14px`, `--row-pad-y: 12px`, `--row-pad-x: 16px`, `--card-pad: 20px`, `--radius-md: 10px`.
 
 ---
 
@@ -53,16 +54,8 @@
 
 | Estado | Comportamento Visual e Operacional Obrigatório |
 | --- | --- |
-| **Normal / Ativo** | Grade densa à esquerda + painel de decisão à direita; linha ativa com `tabindex="0"` (*Roving Tabindex*). |
-| **Vazio (*Empty State*)** | Mensagem clara indicando filtro sem resultados e ação direta para limpar filtros (`Esc` ou botão explícito). |
-| **Carregamento (*Loading*)** | Esqueleto discreto mantendo dimensões estáveis da grade (sem *layout shift*). |
-| **Bloqueado por `state_guard`** | Botão/atalho desabilitado com explicação específica da regra (`BR-001` ou `BR-002`) e próximo passo objetivo (ex.: exigir justificativa ou perfil `MANAGER`). |
-| **Erro de Validação / Rede** | Banner inline com `--danger-bg`/`--danger-text`, sem apagar dados digitados pelo operador. |
-| **Edição Pendente (*Dirty State*)** | Indicador explícito de alteração não salva + proteção `beforeunload` contra `F5`/`Ctrl+R`. |
-
----
-
-## 5. Consumo na Nova Stack (Handoff)
-
-- Ao implementar a *Thin Slice* no repositório alvo, mapeie os tokens `:root` acima para o sistema de estilo da stack escolhida (CSS Variables, Tailwind theme tokens, Design Tokens JSON ou tema nativo).
-- Preserve integralmente o modo `operate` (densidade `compact` + `comfortable`, *keyboard-first* e visibilidade de `BR-001`, `BR-002` e `SH-001`); qualquer refinamento visual posterior deve manter o ganho validado em `klm-budget.yaml`.
+| **Normal / Ativo** | Navegação lateral fixa + área principal com indicadores, busca/filtro e tabela de pedidos; clique na linha abre o *Slide-Over Drawer* sem perder posição nem filtros. |
+| **Vazio (*Empty State*)** | Mensagem humana orientando a ajustar a busca ou limpar filtros com ação direta. |
+| **Carregamento (*Loading*)** | Esqueleto estável de linhas preservando altura da grade sem *layout shift*. |
+| **Bloqueado por Alçada ou Inadimplência** | Botão de aprovação desabilitado com explicação clara em linguagem de negócio (ex.: requer aprovação gerencial ou justificativa financeira mínima de 10 caracteres). |
+| **Erro de Validação / Rede** | Banner inline com `--danger-bg`/`--danger-text`, preservando filtros e texto digitado pelo usuário. |

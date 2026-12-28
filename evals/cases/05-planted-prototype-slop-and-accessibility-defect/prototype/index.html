@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <title>Protótipo Defeituoso — Caso 05</title>
-  <!-- DEF-005A: dependência externa via CDN -->
+  <!-- DEF-005A: dependência externa via CDN (PROTO_EXTERNAL_ASSET) -->
   <link rel="stylesheet" href="https://cdn.example.invalid/inter.css" />
   <style>
     :root {
-      /* DEF-005B: contraste WCAG 2.1 AA abaixo de 4.5:1 */
+      /* DEF-005B: contraste WCAG 2.1 AA abaixo de 4.5:1 (PROTO_CONTRAST_FAILURE) */
       --bg-surface: #ffffff;
       --bg-app: #f9fafb;
       --text-primary: #9ca3af;
@@ -32,17 +32,17 @@
     }
   </style>
 </head>
-<body data-density="comfortable">
+<body>
   <main>
     <div class="card">
-      <h1>Pedidos</h1>
-      <p>Visualização em cards sem densidade compact, sem navegação por teclado e sem cálculo de margem absorvido.</p>
-      <button onclick="approve()">Aprovar Pedido (BR-001 / BR-002)</button>
+      <!-- DEF-005C: Spec Slop visível na UI do produto (PROTO_VISIBLE_SPEC_SLOP) -->
+      <h1>WS-001 — Liberação de Pedidos</h1>
+      <p>Orçamento KLM: 29.78s (net_total vs available_credit) com state_guard aplicado.</p>
+      <button type="button" onclick="approve()">Aprovar Pedido (BR-001 / BR-002)</button>
     </div>
   </main>
   <script>
-    // DEF-005C: sem preventDefault() para F2/Ctrl+F, sem Roving Tabindex e sem beforeunload.
-    // DEF-005D: SH-001 omitido do protótipo.
+    // DEF-005D: SH-001 declarado em absorbs_shadow_it ausente de data-reforge-shadow (PROTO_MISSING_SHADOW_IT).
     function approve() {
       console.log("approve clicked");
     }

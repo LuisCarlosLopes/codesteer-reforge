@@ -1,0 +1,83 @@
+version: 1
+project: legacy-b2b-erp
+target_stack:
+  profile: "fastapi-react-postgres"
+  backend: "Python 3.11 + FastAPI + SQLAlchemy"
+  frontend: "React 19 + TypeScript + Vite"
+  database: "PostgreSQL 16"
+  test_framework: "pytest + Vitest + Playwright"
+  notes: "Monolito modular com CQRS leve, outbox transacional e autenticacao JWT BearerAuth."
+slices:
+  - id: "000-foundation"
+    order: 0
+    kind: foundation
+    title: "Fundacao da Aplicacao, Auth/RBAC, Outbox e Cadastros Base de Credito"
+    bounded_context: foundation
+    delivery_scope: foundation
+    summary: "Bootstrap do backend/frontend, schema SQL base (users, customers, receivables, domain_outbox), projeções de credito/inadimplencia, autenticacao BearerAuth/RBAC e App Shell sidebar."
+    dependencies: []
+    workspace_ids: []
+    rule_ids: []
+    owned_tables:
+      - users
+      - customers
+      - receivables
+      - domain_outbox
+    read_projections:
+      - customers_credit_projection
+      - receivables_overdue_projection
+    contracts:
+      - "reimagine/contracts/domain-errors.yaml"
+      - "reimagine/contracts/events.schema.json"
+    definition_of_done:
+      - "Migrations iniciais de users, customers, receivables, domain_outbox e views de credito aplicadas sem erro."
+      - "Seeds iniciais de usuarios (ANALYST/MANAGER), clientes e duplicatas carregados de forma idempotente."
+      - "Middleware JWT BearerAuth e matriz RBAC (auth-rbac.yaml) cobertos por testes automatizados."
+      - "App Shell sidebar multi-view configurado com tokens WCAG AA de DESIGN.md."
+
+  - id: "001-order-release"
+    order: 1
+    kind: feature
+    title: "Central de Liberacao de Pedidos, Controle de Credito e Margem Liquida"
+    bounded_context: order_release
+    delivery_scope: full_stack
+    summary: "Entrega completa do workspace WS-001 (Visao Geral, Liberacao de Pedidos, Clientes & Credito), agregado Order, motor CALC-001..003, guardas BR-001/BR-002 e outbox OrderApproved."
+    dependencies:
+      - "000-foundation"
+    workspace_ids:
+      - "WS-001"
+    replaces_legacy_screens:
+      - "SCR-001"
+      - "SCR-002"
+      - "SCR-003"
+      - "SCR-004"
+      - "SCR-005"
+      - "SCR-006"
+    rule_ids:
+      - "BR-001"
+      - "BR-002"
+      - "SH-001"
+    retired_rule_ids:
+      - "BR-003"
+    intended_divergence_ids:
+      - "DIV-001"
+      - "DIV-002"
+    owned_tables:
+      - orders
+      - order_items
+    read_projections:
+      - customers_credit_projection
+      - receivables_overdue_projection
+    state_transitions:
+      - "Order: PENDING_RELEASE -> APPROVED (ApproveOrder)"
+      - "Order: PENDING_RELEASE -> REJECTED (RejectOrder)"
+    contracts:
+      - "reimagine/contracts/001-order-release.openapi.yaml"
+      - "reimagine/contracts/domain-errors.yaml"
+      - "reimagine/contracts/events.schema.json"
+    definition_of_done:
+      - "Endpoints GET /api/v1/order-release/queue, PATCH /discount, POST /approve e POST /reject implementados com BearerAuth."
+      - "Guardas de estado BR-001 e BR-002 aplicadas autoritativamente na API/dominio e refletidas na UI."
+      - "Formulas CALC-001, CALC-002 e CALC-003 validadas contra 100% dos casos de characterization-cases.yaml."
+      - "Evento OrderApproved gravado em domain_outbox conforme events.schema.json."
+      - "100% dos cenarios de acceptance.feature verdes e testes da fatia 000-foundation preservados."

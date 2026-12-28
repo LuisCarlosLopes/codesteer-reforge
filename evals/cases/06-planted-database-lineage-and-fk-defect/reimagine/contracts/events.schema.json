@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://codesteer.dev/schemas/examples/legacy-b2b-erp/events.schema.json",
+  "title": "LegacyB2bErpDomainEvents",
+  "description": "Contrato formal dos eventos de dominio publicados via domain_outbox pela aplicacao modernizada (INT-001).",
+  "type": "object",
+  "required": ["event_id", "event_type", "occurred_at", "aggregate_type", "aggregate_id", "payload"],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador unico do evento gravado na tabela domain_outbox."
+    },
+    "event_type": {
+      "type": "string",
+      "const": "OrderApproved",
+      "description": "Tipo canonico do evento de dominio."
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Timestamp UTC da emissao do evento."
+    },
+    "aggregate_type": {
+      "type": "string",
+      "const": "Order"
+    },
+    "aggregate_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "payload": {
+      "$ref": "#/$defs/OrderApprovedPayload"
+    }
+  },
+  "$defs": {
+    "OrderApprovedPayload": {
+      "type": "object",
+      "description": "Carga do evento OrderApproved em snake_case preservando compatibilidade downstream com faturamento (INT-001).",
+      "required": [
+        "order_id",
+        "order_number",
+        "customer_id",
+        "approved_by_user_id",
+        "approved_by_role",
+        "approved_at",
+        "net_total",
+        "commission",
+        "net_margin_pct",
+        "requires_financial_override"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "order_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "order_number": {
+          "type": "string",
+          "minLength": 3
+        },
+        "customer_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "approved_by_user_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "approved_by_role": {
+          "type": "string",
+          "enum": ["ANALYST", "MANAGER"]
+        },
+        "approved_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "net_total": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "commission": {
+          "type": "number",
+          "minimum": 0
+        },
+        "net_margin_pct": {
+          "type": "number"
+        },
+        "requires_financial_override": {
+          "type": "boolean"
+        },
+        "financial_override_reason": {
+          "type": ["string", "null"]
+        }
+      }
+    }
+  }
+}

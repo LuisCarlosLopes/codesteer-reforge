@@ -1,7 +1,7 @@
 {
   "name": "codesteer-reforge",
   "version": "0.1.0",
-  "description": "Engenharia reversa, reimaginacao de dominio/UX e oraculo de paridade para modernizacao de sistemas legados com handoff agnostico de Thin Slices.",
+  "description": "CodeSteer Reforge v2: 6 skills canonicas e 2 juizes 100% read-only para engenharia reversa, linhagem 100% de dados, Modern Task-First UX sem AI/Spec Slop e Full-Application Handoff Zero-Pause.",
   "author": {
     "name": "LuisCarlosLopes",
     "url": "https://github.com/LuisCarlosLopes"
@@ -12,6 +12,7 @@
   "keywords": [
     "legacy-modernization",
     "reverse-engineering",
+    "data-lineage",
     "ux-reimagination",
     "outcome-parity",
     "thin-slices",

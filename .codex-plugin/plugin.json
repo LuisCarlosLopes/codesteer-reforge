@@ -1,7 +1,7 @@
 {
   "name": "codesteer-reforge",
   "version": "0.1.0",
-  "description": "Engenharia reversa, reimaginacao de dominio/UX e oraculo de paridade para modernizacao de sistemas legados com handoff agnostico de Thin Slices.",
+  "description": "CodeSteer Reforge v2: 6 skills canonicas e 2 juizes 100% read-only para engenharia reversa, linhagem 100% de dados, Modern Task-First UX sem AI/Spec Slop e Full-Application Handoff Zero-Pause.",
   "author": {
     "name": "LuisCarlosLopes",
     "url": "https://github.com/LuisCarlosLopes"
@@ -12,6 +12,7 @@
   "keywords": [
     "legacy-modernization",
     "reverse-engineering",
+    "data-lineage",
     "ux-reimagination",
     "outcome-parity",
     "thin-slices",
@@ -20,8 +21,8 @@
   "skills": "./.reforge/skills",
   "interface": {
     "displayName": "CodeSteer Reforge",
-    "shortDescription": "Modernizacao governada de legados (Dominio, UX e Paridade)",
-    "longDescription": "Framework hibrido deterministico + IA para descobrir regras de negocio e Shadow IT, consolidar telas legadas em workspaces ergonomicos com prototipo clicavel e exportar Thin Slices verificadas.",
+    "shortDescription": "Modernizacao governada de legados v2 (Dados, Dominio, UX e Paridade)",
+    "longDescription": "Framework hibrido deterministico + IA com 6 skills canonicas e 2 juizes 100% read-only para mapear regras, banco de dados e Shadow IT, reimaginar UX moderna multi-view sobre UI Foundation Kit e exportar o Blueprint Completo + schema.sql + todas as Thin Slices (000-foundation..NNN).",
     "developerName": "LuisCarlosLopes",
     "category": "Developer Tools",
     "capabilities": [
@@ -31,9 +32,9 @@
     ],
     "websiteURL": "https://github.com/LuisCarlosLopes/codesteer-reforge",
     "defaultPrompt": [
-      "Use reforge-init para inicializar o CodeSteer Reforge em modo read-only neste repositorio legado.",
-      "Use reforge-orchestrator para conduzir a modernizacao do modulo de pedidos com gates HITL e validacao deterministica.",
-      "Execute codesteer-reforge doctor para verificar a prontidao do ambiente e das IDEs."
+      "Use reforge-orchestrator para inicializar o CodeSteer Reforge v2 em modo read-only neste repositorio legado e iniciar a Fase 1 (Discovery).",
+      "Use reforge-orchestrator para conduzir a modernizacao completa com 2 Gates HITL, 2 juizes read-only e exportacao Zero-Pause.",
+      "Execute codesteer-reforge doctor para verificar a prontidao do ambiente, dos 9 schemas e das IDEs."
     ]
   }
 }

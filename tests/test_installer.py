@@ -1,14 +1,23 @@
-"""Testes do instalador multi-IDE (symlinks e subagentes TOML do Codex) em codesteer_reforge/installer.py."""
+"""Testes do instalador multi-IDE (6 skills, 2 juízes e formatos nativos) em codesteer_reforge/installer.py."""
 
 from __future__ import annotations
 
+import json
 import os
+import re
+import shutil
 import tomllib
 from pathlib import Path
 
+import pytest
+import yaml
+
 from codesteer_reforge.installer import (
+    CLAUDE_READONLY_DISALLOWED_TOOLS,
     GLOBAL_IDE_AGENT_DIRS,
     GLOBAL_IDE_SKILL_DIRS,
+    MANAGED_COPY_MANIFEST_FILENAME,
+    MANAGED_HTML_COMMENT_PREFIX,
     PROJECT_IDE_AGENT_DIRS,
     PROJECT_IDE_SKILL_DIRS,
     SUPPORTED_IDES,
@@ -17,6 +26,13 @@ from codesteer_reforge.installer import (
     render_codex_agent_toml,
 )
 from tests.conftest import CANONICAL_REFORGE_DIR
+
+EXPECTED_SKILL_COUNT: int = 6
+EXPECTED_AGENT_COUNT: int = 2
+# 5 IDEs * (6 skills + 2 agents) + antigravity * (6 skills + 2 agents + 2 judge skills) = 50
+EXPECTED_ALL_IDE_ACTIONS: int = (
+    len(SUPPORTED_IDES) * (EXPECTED_SKILL_COUNT + EXPECTED_AGENT_COUNT) + EXPECTED_AGENT_COUNT
+)
 
 
 def _can_create_symlinks(base_dir: Path) -> bool:
@@ -36,12 +52,23 @@ def _can_create_symlinks(base_dir: Path) -> bool:
             probe_target.rmdir()
 
 
+def _parse_frontmatter(path: Path) -> dict:
+    """Extrai o frontmatter YAML de um arquivo Markdown gerado."""
+    text = path.read_text(encoding="utf-8")
+    match = re.match(r"^---\n(.*?)\n---\n", text, re.DOTALL)
+    assert match is not None, f"Frontmatter ausente em {path}"
+    data = yaml.safe_load(match.group(1))
+    assert isinstance(data, dict)
+    return data
+
+
 def test_install_reforge_assets_all_six_ides_project_scope(tmp_path: Path) -> None:
-    """Valida criação e resolução de 12 skills e 2 juízes nas 6 IDEs/harnesses suportados."""
+    """Valida criação e formatos nativos das 6 skills e 2 juízes nas 6 IDEs/harnesses suportados."""
     symlinks_ok = _can_create_symlinks(tmp_path)
     skills, agents = discover_canonical_assets(CANONICAL_REFORGE_DIR)
-    assert len(skills) == 12
-    assert len(agents) == 2
+    assert len(skills) == EXPECTED_SKILL_COUNT
+    assert len(agents) == EXPECTED_AGENT_COUNT
+    assert {a.stem for a in agents} == {"chesterton-sentinel", "ux-quality-judge"}
     assert "codex" in SUPPORTED_IDES
     assert len(SUPPORTED_IDES) == 6
 
@@ -57,7 +84,7 @@ def test_install_reforge_assets_all_six_ides_project_scope(tmp_path: Path) -> No
 
     assert report.has_conflicts is False
     assert report.ides == list(SUPPORTED_IDES)
-    assert len(report.created) == len(SUPPORTED_IDES) * (len(skills) + len(agents))
+    assert len(report.created) == EXPECTED_ALL_IDE_ACTIONS
     assert len(report.skipped) == 0
     assert len(report.updated) == 0
 
@@ -77,19 +104,51 @@ def test_install_reforge_assets_all_six_ides_project_scope(tmp_path: Path) -> No
         for agent_file in agents:
             if ide_name == "codex":
                 toml_path = agents_dir / f"{agent_file.stem}.toml"
-                assert toml_path.is_file()
-                assert not toml_path.is_symlink()
+                assert toml_path.is_file() and not toml_path.is_symlink()
                 parsed = tomllib.loads(toml_path.read_text(encoding="utf-8"))
                 assert parsed["name"] == agent_file.stem
+                assert parsed["sandbox_mode"] == "read-only"
                 assert isinstance(parsed["description"], str) and len(parsed["description"]) >= 20
                 assert isinstance(parsed["developer_instructions"], str)
                 assert len(parsed["developer_instructions"]) > 100
+            elif ide_name == "claude":
+                md_path = agents_dir / f"{agent_file.stem}.md"
+                assert md_path.is_file() and not md_path.is_symlink()
+                raw = md_path.read_text(encoding="utf-8")
+                assert MANAGED_HTML_COMMENT_PREFIX in raw
+                fm = _parse_frontmatter(md_path)
+                assert fm["name"] == agent_file.stem
+                assert fm["disallowedTools"] == CLAUDE_READONLY_DISALLOWED_TOOLS
+            elif ide_name == "copilot":
+                copilot_path = agents_dir / f"{agent_file.stem}.agent.md"
+                assert copilot_path.is_file() and not copilot_path.is_symlink()
+                raw = copilot_path.read_text(encoding="utf-8")
+                assert MANAGED_HTML_COMMENT_PREFIX in raw
+                fm = _parse_frontmatter(copilot_path)
+                assert fm["name"] == agent_file.stem
+                assert fm["tools"] == ["read", "search"]
+            elif ide_name == "kiro":
+                kiro_path = agents_dir / f"{agent_file.stem}.json"
+                assert kiro_path.is_file() and not kiro_path.is_symlink()
+                parsed_json = json.loads(kiro_path.read_text(encoding="utf-8"))
+                assert parsed_json["name"] == agent_file.stem
+                assert parsed_json["tools"] == ["read"]
+                assert parsed_json["managed_by"] == "codesteer-reforge"
+                assert len(parsed_json["prompt"]) > 100
             else:
                 link_path = agents_dir / agent_file.name
                 if symlinks_ok:
                     assert link_path.is_symlink()
                     assert link_path.resolve() == agent_file.resolve()
                 assert link_path.is_file()
+
+                if ide_name == "antigravity":
+                    judge_skill = skills_dir / agent_file.stem / "SKILL.md"
+                    assert judge_skill.is_file() and not judge_skill.is_symlink()
+                    raw = judge_skill.read_text(encoding="utf-8")
+                    assert MANAGED_HTML_COMMENT_PREFIX in raw
+                    fm = _parse_frontmatter(judge_skill)
+                    assert fm["name"] == agent_file.stem
 
 
 def test_install_codex_global_scope_and_idempotency(tmp_path: Path) -> None:
@@ -105,7 +164,7 @@ def test_install_codex_global_scope_and_idempotency(tmp_path: Path) -> None:
         home_dir=fake_home,
     )
     assert first.has_conflicts is False
-    assert len(first.created) == 14
+    assert len(first.created) == EXPECTED_SKILL_COUNT + EXPECTED_AGENT_COUNT
     assert len(first.skipped) == 0
 
     skills_dir = fake_home / GLOBAL_IDE_SKILL_DIRS["codex"]
@@ -118,12 +177,13 @@ def test_install_codex_global_scope_and_idempotency(tmp_path: Path) -> None:
     assert (skills_dir / "reforge-orchestrator" / "SKILL.md").is_file()
 
     sentinel_toml = agents_dir / "chesterton-sentinel.toml"
-    ux_toml = agents_dir / "ux-ergonomics-judge.toml"
+    ux_toml = agents_dir / "ux-quality-judge.toml"
     assert sentinel_toml.is_file() and not sentinel_toml.is_symlink()
     assert ux_toml.is_file() and not ux_toml.is_symlink()
 
     sentinel_data = tomllib.loads(sentinel_toml.read_text(encoding="utf-8"))
     assert sentinel_data["name"] == "chesterton-sentinel"
+    assert sentinel_data["sandbox_mode"] == "read-only"
     assert "Chesterton Sentinel" in sentinel_data["developer_instructions"]
 
     # Reexecução deve ser 100% idempotente.
@@ -136,7 +196,29 @@ def test_install_codex_global_scope_and_idempotency(tmp_path: Path) -> None:
     assert len(second.created) == 0
     assert len(second.updated) == 0
     assert len(second.conflicts) == 0
-    assert len(second.skipped) == 14
+    assert len(second.skipped) == EXPECTED_SKILL_COUNT + EXPECTED_AGENT_COUNT
+
+
+def test_install_copilot_and_antigravity_global_scope(tmp_path: Path) -> None:
+    """Valida caminhos globais do Copilot (~/.copilot/agents/*.agent.md) e Antigravity (~/.gemini/antigravity/)."""
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+
+    report = install_reforge_assets(
+        ide=["copilot", "antigravity"],
+        scope="global",
+        canonical_dir=CANONICAL_REFORGE_DIR,
+        home_dir=fake_home,
+    )
+    assert report.has_conflicts is False
+    assert (fake_home / ".copilot" / "agents" / "chesterton-sentinel.agent.md").is_file()
+    assert (fake_home / ".copilot" / "agents" / "ux-quality-judge.agent.md").is_file()
+    assert (
+        fake_home / ".gemini" / "antigravity" / "skills" / "chesterton-sentinel" / "SKILL.md"
+    ).is_file()
+    assert (
+        fake_home / ".gemini" / "antigravity" / "skills" / "ux-quality-judge" / "SKILL.md"
+    ).is_file()
 
 
 def test_install_codex_updates_managed_toml_protects_user_files_and_uninstalls_safely(
@@ -164,14 +246,14 @@ def test_install_codex_updates_managed_toml_protects_user_files_and_uninstalls_s
     assert first.has_conflicts is True
     assert len(first.conflicts) == 1
     assert first.conflicts[0].name == "chesterton-sentinel.toml"
-    assert len(first.created) == 13
+    assert len(first.created) == EXPECTED_SKILL_COUNT + EXPECTED_AGENT_COUNT - 1
     assert 'description = "custom"' in user_toml.read_text(encoding="utf-8")
 
-    # Modifica o arquivo gerenciado ux-ergonomics-judge.toml (mantendo cabeçalho managed) para simular versão antiga.
-    managed_ux = target_project / ".codex" / "agents" / "ux-ergonomics-judge.toml"
+    # Modifica o arquivo gerenciado ux-quality-judge.toml (mantendo cabeçalho managed) para simular versão antiga.
+    managed_ux = target_project / ".codex" / "agents" / "ux-quality-judge.toml"
     managed_ux.write_text(
-        "# Managed by codesteer-reforge (source: ux-ergonomics-judge.md)\n"
-        'name = "ux-ergonomics-judge"\n'
+        "# Managed by codesteer-reforge (source: ux-quality-judge.md)\n"
+        'name = "ux-quality-judge"\n'
         'description = "outdated"\n'
         'developer_instructions = "outdated"\n',
         encoding="utf-8",
@@ -186,7 +268,7 @@ def test_install_codex_updates_managed_toml_protects_user_files_and_uninstalls_s
         force=False,
     )
     assert len(second.updated) == 1
-    assert second.updated[0].name == "ux-ergonomics-judge.toml"
+    assert second.updated[0].name == "ux-quality-judge.toml"
     assert len(second.conflicts) == 1
     assert second.conflicts[0].name == "chesterton-sentinel.toml"
 
@@ -198,14 +280,14 @@ def test_install_codex_updates_managed_toml_protects_user_files_and_uninstalls_s
         canonical_dir=CANONICAL_REFORGE_DIR,
         uninstall=True,
     )
-    assert len(uninstalled.removed) == 13
+    assert len(uninstalled.removed) == EXPECTED_SKILL_COUNT + EXPECTED_AGENT_COUNT - 1
     assert len(uninstalled.skipped) == 1
     assert uninstalled.skipped[0].name == "chesterton-sentinel.toml"
     assert user_toml.is_file()
     assert not managed_ux.exists()
-    assert not (target_project / ".agents" / "skills" / "cartographer").exists()
+    assert not (target_project / ".agents" / "skills" / "legacy-excavator").exists()
 
-    # Com --force, substitui o arquivo real do usuário pelo TOML gerenciado.
+    # Com --force, substitui o arquivo real do usuário pelo TOML gerenciado com sandbox_mode read-only.
     forced = install_reforge_assets(
         ide="codex",
         scope="project",
@@ -219,13 +301,14 @@ def test_install_codex_updates_managed_toml_protects_user_files_and_uninstalls_s
     assert "--force" in forced.updated[0].reason
     parsed = tomllib.loads(user_toml.read_text(encoding="utf-8"))
     assert parsed["name"] == "chesterton-sentinel"
+    assert parsed["sandbox_mode"] == "read-only"
 
 
 def test_render_codex_agent_toml_escapes_backslashes_and_triple_quotes(tmp_path: Path) -> None:
-    """Garante escape válido em TOML mesmo quando instruções contêm barras invertidas e aspas triplas."""
+    """Garante escape válido em TOML e emissão de sandbox_mode='read-only' quando readonly=true."""
     sample_md = tmp_path / "edge-judge.md"
     sample_md.write_text(
-        '---\nname: edge-judge\ndescription: Juiz com "aspas" e \\barra\\.\n---\n\n'
+        '---\nname: edge-judge\ndescription: Juiz com "aspas" e \\barra\\.\nreadonly: true\n---\n\n'
         '# Instruções\n\nUse `"""bloco"""` e caminho `C:\\legado\\app.frm`.\n',
         encoding="utf-8",
     )
@@ -234,27 +317,28 @@ def test_render_codex_agent_toml_escapes_backslashes_and_triple_quotes(tmp_path:
     assert filename == "edge-judge.toml"
     parsed = tomllib.loads(rendered)
     assert parsed["name"] == "edge-judge"
+    assert parsed["sandbox_mode"] == "read-only"
     assert parsed["description"] == 'Juiz com "aspas" e \\barra\\.'
     assert '"""bloco"""' in parsed["developer_instructions"]
     assert r"C:\legado\app.frm" in parsed["developer_instructions"]
 
 
-def test_install_is_idempotent_on_rerun(tmp_path: Path) -> None:
-    """Reexecutar install_reforge_assets deve marcar todos os itens como skipped sem recriar."""
+def test_install_is_idempotent_on_rerun_all_ides(tmp_path: Path) -> None:
+    """Reexecutar install_reforge_assets para todas as 6 IDEs deve marcar todos os itens como skipped."""
     target_project = tmp_path / "idempotent-project"
     target_project.mkdir()
 
     first = install_reforge_assets(
-        ide="cursor,claude",
+        ide="all",
         scope="project",
         target_root=target_project,
         canonical_dir=CANONICAL_REFORGE_DIR,
     )
-    assert len(first.created) == 2 * 14
+    assert len(first.created) == EXPECTED_ALL_IDE_ACTIONS
     assert len(first.skipped) == 0
 
     second = install_reforge_assets(
-        ide="cursor,claude",
+        ide="all",
         scope="project",
         target_root=target_project,
         canonical_dir=CANONICAL_REFORGE_DIR,
@@ -262,7 +346,7 @@ def test_install_is_idempotent_on_rerun(tmp_path: Path) -> None:
     assert len(second.created) == 0
     assert len(second.updated) == 0
     assert len(second.conflicts) == 0
-    assert len(second.skipped) == 2 * 14
+    assert len(second.skipped) == EXPECTED_ALL_IDE_ACTIONS
 
 
 def test_install_protects_user_real_files_and_supports_force(tmp_path: Path) -> None:
@@ -319,90 +403,118 @@ def test_install_dry_run_creates_nothing(tmp_path: Path) -> None:
     )
 
     assert report.dry_run is True
-    assert len(report.created) == len(SUPPORTED_IDES) * 14
+    assert len(report.created) == EXPECTED_ALL_IDE_ACTIONS
     assert list(target_project.iterdir()) == []
 
 
-def test_uninstall_removes_only_reforge_symlinks_and_preserves_user_files(tmp_path: Path) -> None:
-    """Desinstalação remove somente ativos gerenciados do Reforge e preserva arquivos reais e symlinks externos."""
+def test_uninstall_removes_only_managed_assets_across_all_native_formats_and_preserves_user_files(
+    tmp_path: Path,
+) -> None:
+    """Desinstalação remove apenas ativos gerenciados (Claude, Copilot, Kiro, Antigravity) e preserva arquivos reais."""
     symlinks_ok = _can_create_symlinks(tmp_path)
     target_project = tmp_path / "uninstall-project"
     target_project.mkdir()
 
-    # Instala para antigravity e kiro.
+    selected = ["claude", "copilot", "kiro", "antigravity"]
     install_reforge_assets(
-        ide=["antigravity", "kiro"],
+        ide=selected,
         scope="project",
         target_root=target_project,
         canonical_dir=CANONICAL_REFORGE_DIR,
     )
 
-    # Substitui um agente em .agent/agents/ por um arquivo real do usuário.
-    real_user_agent = target_project / ".agent" / "agents" / "ux-ergonomics-judge.md"
-    if real_user_agent.is_symlink() or real_user_agent.is_file():
-        real_user_agent.unlink()
-    real_user_agent.write_text("# Custom user agent\n", encoding="utf-8")
+    # 1. Arquivo real do usuário no Claude Code (.claude/agents/ux-quality-judge.md).
+    user_claude = target_project / ".claude" / "agents" / "ux-quality-judge.md"
+    user_claude.write_text("---\nname: ux-quality-judge\n---\n# Custom user Claude agent\n", encoding="utf-8")
 
-    # Substitui uma skill em .kiro/skills/ por symlink externo (ou diretório real do usuário se SO negar symlinks).
+    # 2. Arquivo real do usuário no Copilot (.github/agents/ux-quality-judge.agent.md).
+    user_copilot = target_project / ".github" / "agents" / "ux-quality-judge.agent.md"
+    user_copilot.write_text("---\nname: ux-quality-judge\n---\n# Custom user Copilot agent\n", encoding="utf-8")
+
+    # 3. Arquivo JSON real do usuário no Kiro (.kiro/agents/ux-quality-judge.json, sem managed_by).
+    user_kiro = target_project / ".kiro" / "agents" / "ux-quality-judge.json"
+    user_kiro.write_text(json.dumps({"name": "ux-quality-judge", "prompt": "custom"}), encoding="utf-8")
+
+    # 4. Arquivo real do usuário no Antigravity (.agent/agents/ux-quality-judge.md).
+    user_ag_agent = target_project / ".agent" / "agents" / "ux-quality-judge.md"
+    if user_ag_agent.is_symlink() or user_ag_agent.is_file():
+        user_ag_agent.unlink()
+    user_ag_agent.write_text("# Custom user Antigravity agent\n", encoding="utf-8")
+
+    # 5. Skill externa do usuário no Kiro (.kiro/skills/legacy-excavator).
     external_skill_src = tmp_path / "external-skill"
     external_skill_src.mkdir()
     (external_skill_src / "SKILL.md").write_text("# External skill\n", encoding="utf-8")
-    external_skill_dest = target_project / ".kiro" / "skills" / "cartographer"
+    external_skill_dest = target_project / ".kiro" / "skills" / "legacy-excavator"
     if external_skill_dest.is_symlink():
         external_skill_dest.unlink()
     elif external_skill_dest.is_dir():
-        import shutil
         shutil.rmtree(external_skill_dest)
-
     if symlinks_ok:
         os.symlink(external_skill_src, external_skill_dest, target_is_directory=True)
     else:
         external_skill_dest.mkdir(parents=True)
         (external_skill_dest / "SKILL.md").write_text("# Custom user skill\n", encoding="utf-8")
 
-    # Desinstala.
     uninstall_report = install_reforge_assets(
-        ide=["antigravity", "kiro"],
+        ide=selected,
         scope="project",
         target_root=target_project,
         canonical_dir=CANONICAL_REFORGE_DIR,
         uninstall=True,
     )
 
-    # 28 itens totais menos 2 preservados (arquivo real + skill externa/customizada) = 26 removidos.
-    assert len(uninstall_report.removed) == 26
-    assert len(uninstall_report.skipped) == 2
-    assert real_user_agent.is_file() and not real_user_agent.is_symlink()
-    assert real_user_agent.read_text(encoding="utf-8") == "# Custom user agent\n"
-    if symlinks_ok:
-        assert external_skill_dest.is_symlink()
-        assert external_skill_dest.resolve() == external_skill_src.resolve()
-    else:
-        assert (external_skill_dest / "SKILL.md").read_text(encoding="utf-8") == "# Custom user skill\n"
+    # Total = 4*8 + 2 (antigravity judge skills) = 34; 5 preservados -> 29 removidos.
+    assert len(uninstall_report.removed) == 29
+    assert len(uninstall_report.skipped) == 5
 
-    # Garante que ativos gerenciados pelo Reforge foram removidos.
-    assert not (target_project / ".agent" / "skills" / "cartographer").exists()
-    assert not (target_project / ".kiro" / "agents" / "chesterton-sentinel.md").exists()
+    # Todos os 5 arquivos reais do usuário preservados intactos.
+    assert "Custom user Claude agent" in user_claude.read_text(encoding="utf-8")
+    assert "Custom user Copilot agent" in user_copilot.read_text(encoding="utf-8")
+    assert json.loads(user_kiro.read_text(encoding="utf-8"))["prompt"] == "custom"
+    assert "Custom user Antigravity agent" in user_ag_agent.read_text(encoding="utf-8")
+    assert external_skill_dest.exists()
+
+    # Todos os ativos gerenciados pelo Reforge foram removidos (inclusive pastas vazias de judge skills no Antigravity).
+    assert not (target_project / ".claude" / "agents" / "chesterton-sentinel.md").exists()
+    assert not (target_project / ".github" / "agents" / "chesterton-sentinel.agent.md").exists()
+    assert not (target_project / ".kiro" / "agents" / "chesterton-sentinel.json").exists()
+    assert not (target_project / ".agent" / "skills" / "chesterton-sentinel").exists()
+    assert not (target_project / ".agent" / "skills" / "ux-quality-judge").exists()
 
 
-def test_install_explicit_copy_mode_idempotent_and_clean_uninstall(tmp_path: Path) -> None:
-    """Valida modo explícito copy_mode=True (--copy) com idempotência e remoção limpa."""
+def test_install_explicit_copy_mode_and_windows_symlink_fallback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Valida modo --copy e fallback automático de symlink no Windows gravando manifesto em skill_base."""
     target_project = tmp_path / "copy-mode-project"
     target_project.mkdir()
+
+    # Simula erro de permissão típico do Windows sem privilégio de symlink (PermissionError).
+    def _deny_symlink(*_args: object, **_kwargs: object) -> None:
+        raise PermissionError("A required privilege is not held by the client")
+
+    monkeypatch.setattr(os, "symlink", _deny_symlink)
 
     first = install_reforge_assets(
         ide="cursor",
         scope="project",
         target_root=target_project,
         canonical_dir=CANONICAL_REFORGE_DIR,
-        copy_mode=True,
+        copy_mode=False,
     )
     assert first.has_conflicts is False
-    assert len(first.created) == 14
-    skill_path = target_project / ".cursor" / "skills" / "reforge-init"
+    assert len(first.created) == EXPECTED_SKILL_COUNT + EXPECTED_AGENT_COUNT
+
+    skills_dir = target_project / ".cursor" / "skills"
+    skill_path = skills_dir / "reforge-orchestrator"
     assert skill_path.is_dir() and not skill_path.is_symlink()
     assert (skill_path / "SKILL.md").is_file()
+    assert (skills_dir / MANAGED_COPY_MANIFEST_FILENAME).is_file()
+    assert (target_project / ".cursor" / "agents" / MANAGED_COPY_MANIFEST_FILENAME).is_file()
 
+    # Reexecução deve ser idempotente via SHA-256.
     second = install_reforge_assets(
         ide="cursor",
         scope="project",
@@ -412,8 +524,9 @@ def test_install_explicit_copy_mode_idempotent_and_clean_uninstall(tmp_path: Pat
     )
     assert len(second.created) == 0
     assert len(second.updated) == 0
-    assert len(second.skipped) == 14
+    assert len(second.skipped) == EXPECTED_SKILL_COUNT + EXPECTED_AGENT_COUNT
 
+    # Remoção limpa incluindo o manifesto vazio.
     removed = install_reforge_assets(
         ide="cursor",
         scope="project",
@@ -421,5 +534,6 @@ def test_install_explicit_copy_mode_idempotent_and_clean_uninstall(tmp_path: Pat
         canonical_dir=CANONICAL_REFORGE_DIR,
         uninstall=True,
     )
-    assert len(removed.removed) == 14
+    assert len(removed.removed) == EXPECTED_SKILL_COUNT + EXPECTED_AGENT_COUNT
     assert not skill_path.exists()
+    assert not (skills_dir / MANAGED_COPY_MANIFEST_FILENAME).exists()

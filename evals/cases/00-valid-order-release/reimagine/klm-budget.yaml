@@ -19,8 +19,8 @@ tasks:
     target_flow:
       screen_switches: 0
       operators:
-        M: 2
-        P: 1
-        H: 0
+        M: 3
+        P: 4
+        H: 2
         K: 6
-        W_sec: 0.3
+        W_sec: 0.5

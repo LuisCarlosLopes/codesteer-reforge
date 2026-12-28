@@ -1,0 +1,357 @@
+version: 1
+project: legacy-b2b-erp
+source_adapter: default_atlas
+sql_dialect: postgresql
+tables:
+  - name: usr_acesso
+    schema: public
+    description: "Cadastro legado de usuarios e perfis de alcada comercial."
+    origin:
+      source: sql_ddl
+      location: "db/schema/001_legacy_core.sql:5"
+    confidence: CONFIRMED
+    primary_key: ["usr_id"]
+    columns:
+      - name: usr_id
+        raw_type: "UUID"
+        canonical_type: uuid
+        nullable: false
+        is_pk: true
+      - name: usr_login
+        raw_type: "VARCHAR(60)"
+        canonical_type: string
+        length: 60
+        nullable: false
+      - name: usr_nome
+        raw_type: "VARCHAR(120)"
+        canonical_type: string
+        length: 120
+        nullable: false
+      - name: usr_perfil
+        raw_type: "VARCHAR(24)"
+        canonical_type: string
+        length: 24
+        nullable: false
+        notes: "Valores observados: ANALYST, MANAGER."
+      - name: usr_ativo
+        raw_type: "BOOLEAN"
+        canonical_type: boolean
+        nullable: false
+        default: true
+    unique_constraints:
+      - name: uq_usr_acesso_login
+        columns: ["usr_login"]
+
+  - name: cli_cad
+    schema: public
+    description: "Cadastro de clientes B2B com limite de credito total e consumido."
+    origin:
+      source: sql_ddl
+      location: "db/schema/001_legacy_core.sql:16"
+    confidence: CONFIRMED
+    primary_key: ["cli_id"]
+    columns:
+      - name: cli_id
+        raw_type: "UUID"
+        canonical_type: uuid
+        nullable: false
+        is_pk: true
+      - name: cli_codigo
+        raw_type: "VARCHAR(32)"
+        canonical_type: string
+        length: 32
+        nullable: false
+      - name: cli_razao_social
+        raw_type: "VARCHAR(180)"
+        canonical_type: string
+        length: 180
+        nullable: false
+      - name: cli_cnpj
+        raw_type: "VARCHAR(18)"
+        canonical_type: string
+        length: 18
+        nullable: false
+      - name: cli_limite_total
+        raw_type: "NUMERIC(14,2)"
+        canonical_type: decimal
+        precision: 14
+        scale: 2
+        nullable: false
+      - name: cli_limite_utilizado
+        raw_type: "NUMERIC(14,2)"
+        canonical_type: decimal
+        precision: 14
+        scale: 2
+        nullable: false
+        default: 0
+      - name: cli_ativo
+        raw_type: "BOOLEAN"
+        canonical_type: boolean
+        nullable: false
+        default: true
+    unique_constraints:
+      - name: uq_cli_cad_codigo
+        columns: ["cli_codigo"]
+      - name: uq_cli_cad_cnpj
+        columns: ["cli_cnpj"]
+
+  - name: ped_cab
+    schema: public
+    description: "Cabecalho dos pedidos comerciais aguardando ou ja liberados para faturamento."
+    origin:
+      source: sql_ddl
+      location: "db/schema/002_legacy_orders.sql:4"
+    confidence: CONFIRMED
+    primary_key: ["ped_id"]
+    columns:
+      - name: ped_id
+        raw_type: "UUID"
+        canonical_type: uuid
+        nullable: false
+        is_pk: true
+      - name: ped_numero
+        raw_type: "VARCHAR(32)"
+        canonical_type: string
+        length: 32
+        nullable: false
+      - name: cli_id
+        raw_type: "UUID"
+        canonical_type: uuid
+        nullable: false
+        fk_target: "cli_cad.cli_id"
+      - name: ped_status
+        raw_type: "VARCHAR(24)"
+        canonical_type: string
+        length: 24
+        nullable: false
+      - name: ped_vlr_bruto
+        raw_type: "NUMERIC(14,2)"
+        canonical_type: decimal
+        precision: 14
+        scale: 2
+        nullable: false
+      - name: ped_desc_pct
+        raw_type: "NUMERIC(5,2)"
+        canonical_type: decimal
+        precision: 5
+        scale: 2
+        nullable: false
+        default: 0
+      - name: ped_vlr_liquido
+        raw_type: "NUMERIC(14,2)"
+        canonical_type: decimal
+        precision: 14
+        scale: 2
+        nullable: false
+      - name: ped_custo_total
+        raw_type: "NUMERIC(14,2)"
+        canonical_type: decimal
+        precision: 14
+        scale: 2
+        nullable: false
+      - name: ped_frete
+        raw_type: "NUMERIC(14,2)"
+        canonical_type: decimal
+        precision: 14
+        scale: 2
+        nullable: false
+        default: 0
+      - name: ped_comissao
+        raw_type: "NUMERIC(14,2)"
+        canonical_type: decimal
+        precision: 14
+        scale: 2
+        nullable: false
+        default: 0
+      - name: ped_override_fin
+        raw_type: "BOOLEAN"
+        canonical_type: boolean
+        nullable: false
+        default: false
+      - name: ped_justif_fin
+        raw_type: "TEXT"
+        canonical_type: text
+        nullable: true
+      - name: ped_aprov_usr_id
+        raw_type: "UUID"
+        canonical_type: uuid
+        nullable: true
+        fk_target: "usr_acesso.usr_id"
+      - name: ped_aprov_perfil
+        raw_type: "VARCHAR(24)"
+        canonical_type: string
+        length: 24
+        nullable: true
+      - name: ped_aprov_em
+        raw_type: "TIMESTAMPTZ"
+        canonical_type: timestamp
+        nullable: true
+      - name: ped_criado_em
+        raw_type: "TIMESTAMPTZ"
+        canonical_type: timestamp
+        nullable: false
+        default: "CURRENT_TIMESTAMP"
+      - name: ped_versao
+        raw_type: "INTEGER"
+        canonical_type: integer
+        nullable: false
+        default: 1
+    foreign_keys:
+      - name: fk_ped_cab_cli
+        columns: ["cli_id"]
+        ref_table: cli_cad
+        ref_columns: ["cli_id"]
+      - name: fk_ped_cab_usr
+        columns: ["ped_aprov_usr_id"]
+        ref_table: usr_acesso
+        ref_columns: ["usr_id"]
+    unique_constraints:
+      - name: uq_ped_cab_numero
+        columns: ["ped_numero"]
+    indexes:
+      - name: idx_ped_cab_status
+        columns: ["ped_status"]
+
+  - name: ped_item
+    schema: public
+    description: "Itens de produto, descontos unitarios e saldo de estoque capturado do pedido."
+    origin:
+      source: sql_ddl
+      location: "db/schema/002_legacy_orders.sql:34"
+    confidence: CONFIRMED
+    primary_key: ["item_id"]
+    columns:
+      - name: item_id
+        raw_type: "UUID"
+        canonical_type: uuid
+        nullable: false
+        is_pk: true
+      - name: ped_id
+        raw_type: "UUID"
+        canonical_type: uuid
+        nullable: false
+        fk_target: "ped_cab.ped_id"
+      - name: sku_cod
+        raw_type: "VARCHAR(40)"
+        canonical_type: string
+        length: 40
+        nullable: false
+      - name: sku_desc
+        raw_type: "VARCHAR(180)"
+        canonical_type: string
+        length: 180
+        nullable: false
+      - name: qtd_pedida
+        raw_type: "INTEGER"
+        canonical_type: integer
+        nullable: false
+      - name: vlr_unit
+        raw_type: "NUMERIC(14,2)"
+        canonical_type: decimal
+        precision: 14
+        scale: 2
+        nullable: false
+      - name: custo_unit
+        raw_type: "NUMERIC(14,2)"
+        canonical_type: decimal
+        precision: 14
+        scale: 2
+        nullable: false
+      - name: item_desc_pct
+        raw_type: "NUMERIC(5,2)"
+        canonical_type: decimal
+        precision: 5
+        scale: 2
+        nullable: false
+        default: 0
+      - name: saldo_estoque
+        raw_type: "INTEGER"
+        canonical_type: integer
+        nullable: false
+        default: 0
+    foreign_keys:
+      - name: fk_ped_item_ped
+        columns: ["ped_id"]
+        ref_table: ped_cab
+        ref_columns: ["ped_id"]
+        on_delete: CASCADE
+    indexes:
+      - name: idx_ped_item_ped_id
+        columns: ["ped_id"]
+
+  - name: fin_duplicatas
+    schema: public
+    description: "Titulos financeiros a receber e controle de dias em atraso por cliente."
+    origin:
+      source: sql_ddl
+      location: "db/schema/003_legacy_finance.sql:4"
+    confidence: CONFIRMED
+    primary_key: ["dup_id"]
+    columns:
+      - name: dup_id
+        raw_type: "UUID"
+        canonical_type: uuid
+        nullable: false
+        is_pk: true
+      - name: cli_id
+        raw_type: "UUID"
+        canonical_type: uuid
+        nullable: false
+        fk_target: "cli_cad.cli_id"
+      - name: dup_numero
+        raw_type: "VARCHAR(40)"
+        canonical_type: string
+        length: 40
+        nullable: false
+      - name: dup_vencimento
+        raw_type: "DATE"
+        canonical_type: date
+        nullable: false
+      - name: dup_valor
+        raw_type: "NUMERIC(14,2)"
+        canonical_type: decimal
+        precision: 14
+        scale: 2
+        nullable: false
+      - name: dup_status
+        raw_type: "VARCHAR(20)"
+        canonical_type: string
+        length: 20
+        nullable: false
+      - name: dup_dias_atraso
+        raw_type: "INTEGER"
+        canonical_type: integer
+        nullable: false
+        default: 0
+    foreign_keys:
+      - name: fk_fin_duplicatas_cli
+        columns: ["cli_id"]
+        ref_table: cli_cad
+        ref_columns: ["cli_id"]
+    unique_constraints:
+      - name: uq_fin_duplicatas_numero
+        columns: ["dup_numero"]
+    indexes:
+      - name: idx_fin_duplicatas_cli_status
+        columns: ["cli_id", "dup_status"]
+
+programmables:
+  - name: sp_check_overdue
+    kind: function
+    origin:
+      source: sql_ddl
+      location: "db/procedures/sp_check_overdue.sql:12-39"
+    confidence: CONFIRMED
+    parameters: ["p_customer_id UUID"]
+    tables_read: ["fin_duplicatas"]
+    tables_written: []
+    summary: "Retorna TRUE quando o cliente possui qualquer duplicata em aberto com mais de 15 dias de atraso (BR-002)."
+
+embedded_queries:
+  - id: QRY-001
+    origin:
+      source: embedded_sql
+      location: "src/ui/OrderSearchPage.tsx:44"
+    kind: select
+    tables: ["ped_cab", "cli_cad", "fin_duplicatas"]
+    sql_snippet: "SELECT p.ped_id, p.ped_numero, c.cli_razao_social, p.ped_vlr_liquido FROM ped_cab p JOIN cli_cad c ON c.cli_id = p.cli_id WHERE p.ped_status = 'PENDING_RELEASE' ORDER BY p.ped_criado_em ASC"

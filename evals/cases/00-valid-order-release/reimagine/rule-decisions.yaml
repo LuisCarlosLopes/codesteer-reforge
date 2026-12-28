@@ -2,18 +2,18 @@ version: 1
 decisions:
   - rule_id: BR-001
     verdict: PRESERVE
-    rationale: "Regra financeira critica de alcada deve permanecer identica."
+    rationale: "Regra financeira critica de alcada deve permanecer identica tanto na API quanto no painel de decisao."
     approved_by: "human_gate_1"
 
   - rule_id: BR-002
     verdict: EVOLVE
-    rationale: "Manter bloqueio de 15 dias, mas exibir resumo de titulos vencidos diretamente no painel de risco sem abrir tela separada."
+    rationale: "Manter bloqueio de 15 dias com justificativa financeira obrigatoria, mas exibir resumo de titulos vencidos diretamente no painel lateral sem trocar de tela."
     intended_divergence_id: DIV-001
     approved_by: "human_gate_1"
 
   - rule_id: BR-003
     verdict: RETIRE
-    rationale: "Popups redundantes criados por limitacao antiga; substituidos por atalho explicito com resumo inline."
+    rationale: "Popups redundantes criados por limitacao antiga; substituidos por fluxo consolidado com resumo inline de risco e confirmacao unica contextual."
     approved_by: "human_gate_1"
 
   - rule_id: SH-001
