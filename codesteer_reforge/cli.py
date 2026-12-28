@@ -20,7 +20,11 @@ from codesteer_reforge.ide_selector import (
     SelectionCancelledError,
     select_ides_interactively,
 )
-from codesteer_reforge.installer import SUPPORTED_IDES, VALID_SCOPES, install_reforge_assets
+from codesteer_reforge.installer import (
+    SUPPORTED_IDES,
+    VALID_SCOPES,
+    install_reforge_assets,
+)
 from codesteer_reforge.paths import (
     list_reforge_modules,
     resolve_klm_budget_path,
@@ -31,8 +35,11 @@ from codesteer_reforge.slice_exporter import (
     DEFAULT_EXPORT_FORMAT,
     VALID_EXPORT_FORMATS,
     ExportPreconditionError,
+    export_handoff_bundle,
     export_slice,
 )
+from codesteer_reforge.ui_kit.preview_server import create_preview_server
+from codesteer_reforge.ui_kit.scaffolder import scaffold_prototype
 from codesteer_reforge.updater import (
     AUTO_CHECK_TIMEOUT_SECONDS,
     DEFAULT_BRANCH,
@@ -45,6 +52,7 @@ from codesteer_reforge.updater import (
 )
 from scripts._platform import configure_utf8_stdio
 from scripts.adapter_runner import run_adapter
+from scripts.data_extractor import extract_static_data_catalog
 from scripts.evidence import (
     DEFAULT_DELIVERY_BUDGET_BYTES,
     VALID_AUTHORITIES,
@@ -64,6 +72,7 @@ from scripts.trace import (
     initialize_state,
     load_state,
     record_gate_approval,
+    record_judgement,
 )
 
 console = Console()
@@ -75,6 +84,7 @@ REFORGE_STANDARD_SUBDIRS: tuple[Path, ...] = (
     Path("discovery"),
     Path("reimagine"),
     Path("reimagine") / "workspaces",
+    Path("reimagine") / "contracts",
     Path("prototype"),
     Path("verification"),
     Path("verification") / "parity-tests",
@@ -86,8 +96,11 @@ REFORGE_STANDARD_SUBDIRS: tuple[Path, ...] = (
 STATUS_TRACKED_ARTIFACTS: tuple[str, ...] = (
     "discovery/rule-ledger.yaml",
     "discovery/legacy-screens.yaml",
+    "discovery/data-catalog.yaml",
     "reimagine/rule-decisions.yaml",
     "reimagine/ux-consolidation-map.yaml",
+    "reimagine/target-data-model.yaml",
+    "reimagine/thin-slices.yaml",
     "reimagine/klm-budget.yaml",
     "reimagine/DESIGN.md",
     "reimagine/intended-divergence-log.md",
@@ -800,7 +813,7 @@ def check_cmd(
         typer.Option("--json", help="Emite o relatório completo do ledger_check em JSON."),
     ] = False,
 ) -> None:
-    """Valida todos os artefatos YAML contra os JSON Schemas e as 5 invariantes de fechamento."""
+    """Valida todos os artefatos YAML contra os JSON Schemas e as 8 invariantes de fechamento."""
     chosen_target = target or repo or Path(".")
     reforge_dir = _resolve_cli_reforge_dir(chosen_target, module)
 
@@ -1118,22 +1131,22 @@ def advance_cmd(
 
 @app.command("export")
 def export_cmd(
-    slice_slug: Annotated[
-        str,
-        typer.Option(
-            "--slice",
-            "-s",
-            help="Slug da Thin Slice a exportar (ex.: 001-order-release).",
-        ),
-    ],
     target: Annotated[
         Path,
         typer.Option(
             "--target",
             "-t",
-            help="Diretório raiz do projeto alvo onde o dossiê da Thin Slice será exportado.",
+            help="Diretório raiz do projeto alvo onde o pacote completo de handoff será exportado.",
         ),
     ],
+    slice_slug: Annotated[
+        str | None,
+        typer.Option(
+            "--slice",
+            "-s",
+            help="Filtro opcional de uma única Thin Slice (ex.: 001-order-release). Omitido = exporta 100% da aplicação (Blueprint + todas as slices 000..NNN).",
+        ),
+    ] = None,
     export_format: Annotated[
         str,
         typer.Option(
@@ -1178,19 +1191,33 @@ def export_cmd(
         typer.Option("--json", help="Emite o relatório da exportação em formato JSON."),
     ] = False,
 ) -> None:
-    """Exporta uma Thin Slice validada em formato autossuficiente e agnóstico de harness."""
+    """Exporta o Blueprint completo + todas as Thin Slices ordenadas (Zero-Pause) ou uma fatia filtrada."""
     reforge_dir = _resolve_cli_reforge_dir(repo, module)
+    normalized_module = validate_module_slug(module) if module is not None else None
 
     try:
-        report = export_slice(
-            reforge_dir=reforge_dir,
-            slice_slug=slice_slug,
-            target_project=target,
-            export_format=export_format,
-            output_dir=output_dir,
-            force=force,
-            module=validate_module_slug(module) if module is not None else None,
-        )
+        if slice_slug is not None:
+            report: Any = export_slice(
+                reforge_dir=reforge_dir,
+                slice_slug=slice_slug,
+                target_project=target,
+                export_format=export_format,
+                output_dir=output_dir,
+                force=force,
+                module=normalized_module,
+            )
+            is_bundle = False
+        else:
+            report = export_handoff_bundle(
+                reforge_dir=reforge_dir,
+                target_project=target,
+                export_format=export_format,
+                output_dir=output_dir,
+                module=normalized_module,
+                force=force,
+                complete_state=True,
+            )
+            is_bundle = True
     except (ExportPreconditionError, FileNotFoundError, ValueError) as exc:
         if as_json:
             payload: dict[str, Any] = {"exported": False, "error": str(exc)}
@@ -1206,15 +1233,33 @@ def export_cmd(
         return
 
     module_line = f"[bold]Módulo:[/bold] [magenta]{report.module}[/magenta]\n" if report.module else ""
-    body = (
-        f"{module_line}"
-        f"[bold]Fatia exportada:[/bold] [cyan]{report.slice_slug}[/cyan]\n"
-        f"[bold]Formato:[/bold] {report.export_format}\n"
-        f"[bold]Diretório raiz de saída:[/bold] {report.output_dir}\n"
-        f"[bold]Diretório da fatia:[/bold] {report.slice_output_dir}\n"
-        f"[bold]Arquivos gerados:[/bold] {len(report.written_files)}"
-    )
-    console.print(Panel(body, title="Handoff de Thin Slice Concluído", expand=False))
+    if is_bundle:
+        slices_str = ", ".join(report.slices_exported) if report.slices_exported else "-"
+        body = (
+            f"{module_line}"
+            f"[bold]Modo:[/bold] [green]Full-Application Blueprint + All Slices (Zero-Pause)[/green]\n"
+            f"[bold]Fatias exportadas ({len(report.slices_exported)}):[/bold] [cyan]{slices_str}[/cyan]\n"
+            f"[bold]Formato:[/bold] {report.export_format}\n"
+            f"[bold]Diretório raiz de saída:[/bold] {report.output_dir}\n"
+            f"[bold]Arquivos gerados:[/bold] {len(report.written_files)}"
+        )
+        panel_title = "Handoff Completo da Aplicação Concluído"
+        handoff_file = report.output_dir / "HANDOFF.md"
+    else:
+        body = (
+            f"{module_line}"
+            f"[bold]Fatia exportada:[/bold] [cyan]{report.slice_slug}[/cyan]\n"
+            f"[bold]Formato:[/bold] {report.export_format}\n"
+            f"[bold]Diretório raiz de saída:[/bold] {report.output_dir}\n"
+            f"[bold]Diretório da fatia:[/bold] {report.slice_output_dir}\n"
+            f"[bold]Arquivos gerados:[/bold] {len(report.written_files)}"
+        )
+        panel_title = "Handoff de Thin Slice Concluído"
+        handoff_file = report.slice_output_dir / "HANDOFF.md"
+        if not handoff_file.is_file():
+            handoff_file = report.slice_output_dir / "SLICE.md"
+
+    console.print(Panel(body, title=panel_title, expand=False))
 
     files_table = Table(title="Artefatos Gravados no Projeto Alvo")
     files_table.add_column("Caminho Relativo", style="green")
@@ -1229,14 +1274,10 @@ def export_cmd(
     for warning in report.warnings:
         console.print(f"[yellow]Aviso:[/yellow] {warning}")
 
-    handoff_file = report.slice_output_dir / "HANDOFF.md"
     console.print(
-        "\n[bold]Próximo passo no projeto alvo (qualquer harness, IDE ou equipe):[/bold]\n"
-        f"  1. Crie uma branch/worktree dedicada para [cyan]{report.slice_slug}[/cyan]\n"
-        f"  2. Aponte seu harness de implementação (Claude Code, Cursor, Codex, Antigravity, Copilot, Kiro ou outro) para "
-        f"[cyan]{handoff_file}[/cyan]\n"
-        f"  3. Após validar 100% dos testes de paridade e `workspace-spec.md`, registre o Gate 3:\n"
-        f"     [cyan]codesteer-reforge gate gate_3 --repo {repo} --slice {report.slice_slug} --approved-by \"<nome>\"[/cyan]"
+        "\n[bold]Próximo passo no projeto alvo (qualquer harness, IDE, modelo ou equipe):[/bold]\n"
+        f"  1. Aponte seu agente/equipe de implementação para o guia executivo: [cyan]{handoff_file}[/cyan]\n"
+        "  2. Siga a ordem do DAG em [cyan]slices/execution-plan.yaml[/cyan] começando por [cyan]000-foundation[/cyan] até a última fatia."
     )
 
 
@@ -1930,6 +1971,299 @@ def prototype_check_cmd(
             console.print(f"  - [{issue.code}] ({issue.source}) {issue.message}")
 
     raise typer.Exit(code=0 if report.passed else 2)
+
+
+@app.command("scaffold-prototype")
+def scaffold_prototype_cmd(
+    repo: Annotated[
+        Path,
+        typer.Option(
+            "--repo",
+            "-r",
+            help="Caminho do repositório legado ou diretório .reforge/.",
+        ),
+    ] = Path("."),
+    module: Annotated[
+        str | None,
+        typer.Option(
+            "--module",
+            "-m",
+            help="Slug do módulo em projetos grandes (.reforge/modules/<slug>/).",
+        ),
+    ] = None,
+    overwrite: Annotated[
+        bool,
+        typer.Option(
+            "--overwrite",
+            help="Sobrescreve arquivos existentes em .reforge/prototype/.",
+        ),
+    ] = False,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emite o resultado do scaffolding em formato JSON."),
+    ] = False,
+) -> None:
+    """Gera a base multi-view moderna do protótipo em .reforge/prototype/ a partir do UI Foundation Kit."""
+    reforge_dir = _resolve_cli_reforge_dir(repo, module)
+    try:
+        result = scaffold_prototype(reforge_dir, overwrite=overwrite)
+    except (FileNotFoundError, FileExistsError, ValueError) as exc:
+        if as_json:
+            _emit_json({"scaffolded": False, "error": str(exc)})
+        else:
+            err_console.print(f"[bold red]Erro ao gerar scaffold do protótipo:[/bold red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    if as_json:
+        _emit_json(result)
+        return
+
+    written = result.get("written_files") or []
+    console.print(
+        Panel(
+            f"[bold]Diretório:[/bold] {result.get('prototype_dir')}\n"
+            f"[bold]Perfil UX:[/bold] {result.get('ux_profile', 'modern-saas')} | "
+            f"[bold]Shell:[/bold] {result.get('navigation_shell', 'sidebar')}\n"
+            f"[bold]Arquivos gravados:[/bold] {len(written)}",
+            title="UI Foundation Kit — Scaffold Multi-View Gerado",
+            expand=False,
+        )
+    )
+
+
+@app.command("preview")
+def preview_cmd(
+    repo: Annotated[
+        Path,
+        typer.Option(
+            "--repo",
+            "-r",
+            help="Caminho do repositório legado ou diretório .reforge/.",
+        ),
+    ] = Path("."),
+    module: Annotated[
+        str | None,
+        typer.Option(
+            "--module",
+            "-m",
+            help="Slug do módulo em projetos grandes (.reforge/modules/<slug>/).",
+        ),
+    ] = None,
+    port: Annotated[
+        int,
+        typer.Option(
+            "--port",
+            "-p",
+            min=0,
+            max=65535,
+            help="Porta local em 127.0.0.1 (0 escolhe automaticamente uma porta livre).",
+        ),
+    ] = 8765,
+) -> None:
+    """Serve localmente o protótipo .reforge/prototype/ em 127.0.0.1 (Python puro, offline)."""
+    reforge_dir = _resolve_cli_reforge_dir(repo, module)
+    prototype_dir = reforge_dir / "prototype"
+    try:
+        server, url = create_preview_server(prototype_dir, port=port)
+    except (FileNotFoundError, OSError, ValueError) as exc:
+        err_console.print(f"[bold red]Erro ao iniciar preview local:[/bold red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    console.print(
+        Panel(
+            f"[bold]URL Local (somente loopback):[/bold] [cyan]{url}[/cyan]\n"
+            f"[bold]Diretório servido:[/bold] {prototype_dir}\n"
+            "[dim]Pressione Ctrl+C para encerrar.[/dim]",
+            title="CodeSteer Reforge — Preview do Protótipo",
+            expand=False,
+        )
+    )
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+@app.command("record-judgement")
+def record_judgement_cmd(
+    judge: Annotated[
+        str,
+        typer.Option(
+            "--judge",
+            "-j",
+            help="Nome do juiz read-only: chesterton-sentinel ou ux-quality-judge.",
+        ),
+    ],
+    repo: Annotated[
+        Path,
+        typer.Option(
+            "--repo",
+            "-r",
+            help="Caminho do repositório legado ou diretório .reforge/.",
+        ),
+    ] = Path("."),
+    module: Annotated[
+        str | None,
+        typer.Option(
+            "--module",
+            "-m",
+            help="Slug do módulo em projetos grandes (.reforge/modules/<slug>/).",
+        ),
+    ] = None,
+    content: Annotated[
+        str | None,
+        typer.Option(
+            "--content",
+            "-c",
+            help="Texto Markdown do parecer retornado pelo juiz read-only.",
+        ),
+    ] = None,
+    input_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--file",
+            "-f",
+            help="Arquivo Markdown contendo o parecer do juiz (alternativa a --content ou stdin).",
+        ),
+    ] = None,
+    actor: Annotated[
+        str,
+        typer.Option("--actor", help="Ator que registra o parecer (padrão: reforge-orchestrator)."),
+    ] = "reforge-orchestrator",
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emite o resultado do registro em JSON."),
+    ] = False,
+) -> None:
+    """Persiste em .reforge/verification/ o parecer Markdown retornado por um juiz 100% read-only."""
+    reforge_dir = _resolve_cli_reforge_dir(repo, module)
+
+    raw_content: str
+    if input_file is not None:
+        try:
+            raw_content = input_file.expanduser().resolve().read_text(encoding="utf-8")
+        except OSError as exc:
+            err_console.print(f"[bold red]Erro ao ler arquivo de parecer:[/bold red] {exc}")
+            raise typer.Exit(code=1) from exc
+    elif content is not None:
+        raw_content = content
+    elif not sys.stdin.isatty():
+        raw_content = sys.stdin.read()
+    else:
+        err_console.print(
+            "[bold red]Erro:[/bold red] forneça --content, --file ou envie o parecer via stdin."
+        )
+        raise typer.Exit(code=1)
+
+    try:
+        result = record_judgement(
+            reforge_dir=reforge_dir,
+            judge=judge,
+            content=raw_content,
+            actor=actor,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        if as_json:
+            _emit_json({"recorded": False, "error": str(exc)})
+        else:
+            err_console.print(f"[bold red]Erro ao registrar parecer do juiz:[/bold red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    if as_json:
+        _emit_json(result)
+        return
+
+    verdict = str(result.get("verdict", "UNKNOWN"))
+    verdict_badge = (
+        "[bold red]BLOCK[/bold red]"
+        if verdict == "BLOCK"
+        else ("[bold yellow]WARN[/bold yellow]" if verdict == "WARN" else "[bold green]PASS[/bold green]")
+    )
+    console.print(
+        Panel(
+            f"[bold]Juiz:[/bold] {result.get('judge')}\n"
+            f"[bold]Veredito:[/bold] {verdict_badge}\n"
+            f"[bold]Arquivo gravado:[/bold] {result.get('path')}",
+            title="Parecer Adversarial Registrado",
+            expand=False,
+        )
+    )
+
+
+@app.command("extract-data")
+def extract_data_cmd(
+    repo: Annotated[
+        Path,
+        typer.Option(
+            "--repo",
+            "-r",
+            help="Caminho do repositório legado a inspecionar em modo read-only.",
+        ),
+    ] = Path("."),
+    module: Annotated[
+        str | None,
+        typer.Option(
+            "--module",
+            "-m",
+            help="Slug do módulo em projetos grandes (.reforge/modules/<slug>/).",
+        ),
+    ] = None,
+    write: Annotated[
+        bool,
+        typer.Option(
+            "--write",
+            help="Grava o catálogo extraído em .reforge/discovery/data-catalog.yaml.",
+        ),
+    ] = False,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Emite o catálogo de dados extraído em formato JSON."),
+    ] = False,
+) -> None:
+    """Extrai deterministicamente tabelas, colunas, constraints, views e procedures estáticas do repositório."""
+    import yaml
+
+    resolved_repo = repo.expanduser().resolve()
+    try:
+        catalog = extract_static_data_catalog(
+            working_root=resolved_repo,
+            project=resolved_repo.name,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        err_console.print(f"[bold red]Erro na extração estática de dados:[/bold red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    written_path: Path | None = None
+    if write:
+        reforge_dir = _resolve_cli_reforge_dir(resolved_repo, module)
+        target_path = reforge_dir / "discovery" / "data-catalog.yaml"
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        target_path.write_text(
+            yaml.safe_dump(catalog, sort_keys=False, allow_unicode=True),
+            encoding="utf-8",
+            newline="\n",
+        )
+        written_path = target_path
+
+    if as_json:
+        payload: dict[str, Any] = dict(catalog)
+        if written_path is not None:
+            payload["written_path"] = str(written_path)
+        _emit_json(payload)
+        return
+
+    body = (
+        f"[bold]Projeto:[/bold] {catalog.get('project')}\n"
+        f"[bold]Tabelas:[/bold] {len(catalog.get('tables') or [])} | "
+        f"[bold]Views:[/bold] {len(catalog.get('views') or [])} | "
+        f"[bold]Programmables:[/bold] {len(catalog.get('programmables') or [])} | "
+        f"[bold]Queries embutidas:[/bold] {len(catalog.get('embedded_queries') or [])}"
+    )
+    if written_path is not None:
+        body += f"\n[bold]Gravado em:[/bold] {written_path}"
+    console.print(Panel(body, title="Extração Determinística de Dados As-Is", expand=False))
 
 
 if __name__ == "__main__":
